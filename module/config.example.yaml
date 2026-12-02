@@ -1,0 +1,55 @@
+# EXAMPLE config.yaml — replace with your own.
+# The module runs Concord with: concord run -d /data/adb/mihomo-tun/core -c <runtime copy of this file>
+# The module never edits this file; it builds a runtime copy adjusted for the selected mode.
+
+mixed-port: 7890
+# Clarity 各模式所需入站（「按模式调整配置」开启时会自动补上）：
+# tproxy-port: 7893        # TPROXY 模式
+# redir-port: 7892         # REDIRECT / 混合模式
+# routing-mark:            # 一般留空：Android 上会覆盖系统网络标记
+allow-lan: false
+mode: rule
+log-level: info
+
+# Controller is optional. If set, the module's "panel" button and readiness
+# check will use it. Keep it bound to localhost and set a secret.
+external-controller: 127.0.0.1:9090
+secret: "change-me"
+# Concord 没有内置面板（/ui 返回 501）；模块的面板按钮会打开在线 metacubexd 并自动连接
+
+# TUN — 仅 TUN / 混合模式使用。Concord 的 TUN 不支持 auto-route：
+# 模块用 iptables 标记 + 策略路由把流量导入网卡，所以 auto-route 必须为 false。
+# 开启「按模式调整配置」时，enable / auto-route / device 由模块自动设置。
+tun:
+  enable: false
+  device: clarity0
+  auto-route: false
+
+dns:
+  enable: true
+  listen: 0.0.0.0:1053     # DNS 劫持目标（所有模式）
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+proxies: []
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - DIRECT
+
+# Subscriptions live here. The core updates them itself; the module does not.
+# proxy-providers:
+#   my-sub:
+#     type: http
+#     url: "https://example.com/sub"
+#     interval: 86400
+#     path: ./providers/my-sub.yaml
+
+rules:
+  - MATCH,DIRECT

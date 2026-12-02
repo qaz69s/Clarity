@@ -1,0 +1,33 @@
+/* accent.css — 强调色（默认绿色不设 data-accent）。状态色 --ok 保持绿色。 */
+:root[data-theme="dark"][data-accent="blue"]{--primary:#60A5FA;--on-primary:#0A1A33;--ac-soft:rgba(96,165,250,0.12);--hero-a:#60A5FA;--hero-b:#2F6FD6;}
+:root[data-theme="dark"][data-accent="purple"]{--primary:#A78BFA;--on-primary:#1E1240;--ac-soft:rgba(167,139,250,0.12);--hero-a:#A78BFA;--hero-b:#7357D6;}
+:root[data-theme="dark"][data-accent="pink"]{--primary:#F472B6;--on-primary:#3A0A22;--ac-soft:rgba(244,114,182,0.12);--hero-a:#F472B6;--hero-b:#C23F86;}
+:root[data-theme="dark"][data-accent="orange"]{--primary:#FB923C;--on-primary:#331505;--ac-soft:rgba(251,146,60,0.12);--hero-a:#FB923C;--hero-b:#D0611A;}
+:root[data-theme="dark"][data-accent="gold"]{--primary:#FACC15;--on-primary:#2E2400;--ac-soft:rgba(250,204,21,0.12);--hero-a:#FACC15;--hero-b:#C99A06;}
+:root[data-theme="dark"][data-accent="cyan"]{--primary:#2DD4BF;--on-primary:#042A26;--ac-soft:rgba(45,212,191,0.12);--hero-a:#2DD4BF;--hero-b:#14A08F;}
+@media (prefers-color-scheme: dark){
+:root:not([data-theme])[data-accent="blue"]{--primary:#60A5FA;--on-primary:#0A1A33;--ac-soft:rgba(96,165,250,0.12);--hero-a:#60A5FA;--hero-b:#2F6FD6;}
+:root:not([data-theme])[data-accent="purple"]{--primary:#A78BFA;--on-primary:#1E1240;--ac-soft:rgba(167,139,250,0.12);--hero-a:#A78BFA;--hero-b:#7357D6;}
+:root:not([data-theme])[data-accent="pink"]{--primary:#F472B6;--on-primary:#3A0A22;--ac-soft:rgba(244,114,182,0.12);--hero-a:#F472B6;--hero-b:#C23F86;}
+:root:not([data-theme])[data-accent="orange"]{--primary:#FB923C;--on-primary:#331505;--ac-soft:rgba(251,146,60,0.12);--hero-a:#FB923C;--hero-b:#D0611A;}
+:root:not([data-theme])[data-accent="gold"]{--primary:#FACC15;--on-primary:#2E2400;--ac-soft:rgba(250,204,21,0.12);--hero-a:#FACC15;--hero-b:#C99A06;}
+:root:not([data-theme])[data-accent="cyan"]{--primary:#2DD4BF;--on-primary:#042A26;--ac-soft:rgba(45,212,191,0.12);--hero-a:#2DD4BF;--hero-b:#14A08F;}
+}
+:root[data-theme="light"][data-accent="blue"]{--primary:#2563EB;--on-primary:#FFFFFF;--ac-soft:rgba(37,99,235,0.1);--hero-a:#2563EB;--hero-b:#1D4ED8;}
+:root[data-theme="light"][data-accent="purple"]{--primary:#7C3AED;--on-primary:#FFFFFF;--ac-soft:rgba(124,58,237,0.1);--hero-a:#7C3AED;--hero-b:#6D28D9;}
+:root[data-theme="light"][data-accent="pink"]{--primary:#DB2777;--on-primary:#FFFFFF;--ac-soft:rgba(219,39,119,0.1);--hero-a:#DB2777;--hero-b:#BE185D;}
+:root[data-theme="light"][data-accent="orange"]{--primary:#EA580C;--on-primary:#FFFFFF;--ac-soft:rgba(234,88,12,0.1);--hero-a:#EA580C;--hero-b:#C2410C;}
+:root[data-theme="light"][data-accent="gold"]{--primary:#CA8A04;--on-primary:#FFFFFF;--ac-soft:rgba(202,138,4,0.1);--hero-a:#CA8A04;--hero-b:#A16207;}
+:root[data-theme="light"][data-accent="cyan"]{--primary:#0D9488;--on-primary:#FFFFFF;--ac-soft:rgba(13,148,136,0.1);--hero-a:#0D9488;--hero-b:#0F766E;}
+@media (prefers-color-scheme: light){
+:root:not([data-theme])[data-accent="blue"]{--primary:#2563EB;--on-primary:#FFFFFF;--ac-soft:rgba(37,99,235,0.1);--hero-a:#2563EB;--hero-b:#1D4ED8;}
+:root:not([data-theme])[data-accent="purple"]{--primary:#7C3AED;--on-primary:#FFFFFF;--ac-soft:rgba(124,58,237,0.1);--hero-a:#7C3AED;--hero-b:#6D28D9;}
+:root:not([data-theme])[data-accent="pink"]{--primary:#DB2777;--on-primary:#FFFFFF;--ac-soft:rgba(219,39,119,0.1);--hero-a:#DB2777;--hero-b:#BE185D;}
+:root:not([data-theme])[data-accent="orange"]{--primary:#EA580C;--on-primary:#FFFFFF;--ac-soft:rgba(234,88,12,0.1);--hero-a:#EA580C;--hero-b:#C2410C;}
+:root:not([data-theme])[data-accent="gold"]{--primary:#CA8A04;--on-primary:#FFFFFF;--ac-soft:rgba(202,138,4,0.1);--hero-a:#CA8A04;--hero-b:#A16207;}
+:root:not([data-theme])[data-accent="cyan"]{--primary:#0D9488;--on-primary:#FFFFFF;--ac-soft:rgba(13,148,136,0.1);--hero-a:#0D9488;--hero-b:#0F766E;}
+}
+.accent-row{display:flex;flex-wrap:wrap;gap:12px;padding:14px 16px;background:var(--sf);border:1px solid var(--line);border-radius:var(--radius);margin-top:10px;}
+.accent-sw{width:32px;height:32px;border-radius:50%;border:0;padding:0;background:var(--c);cursor:pointer;position:relative;outline:none;-webkit-tap-highlight-color:transparent;transition:transform .15s;}
+.accent-sw:active{transform:scale(.9);}
+.accent-sw.on{box-shadow:0 0 0 2px var(--sf),0 0 0 4px var(--c);}

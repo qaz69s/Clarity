@@ -1,0 +1,16 @@
+/* fonts.css — optional packaged font subsets (offline). If the subset files are
+   not shipped, the UI falls back to system fonts automatically. Keep subset files
+   small (< 1.5 MB total). Drop .woff2 subsets in this folder and uncomment. */
+
+/*
+@font-face{
+  font-family:"Noto Sans SC";
+  src:url("NotoSansSC-subset.woff2") format("woff2");
+  font-weight:400 700; font-display:swap;
+}
+@font-face{
+  font-family:"JetBrains Mono";
+  src:url("JetBrainsMono-subset.woff2") format("woff2");
+  font-weight:400 600; font-display:swap;
+}
+*/

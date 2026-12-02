@@ -1,0 +1,6 @@
+# sepolicy.rule — ONLY add rules here if you hit a concrete SELinux denial.
+# Prefer running under enforcing. Never `setenforce 0`.
+# Fill in based on `dmesg | grep avc` / `logcat -b events | grep avc` observations.
+#
+# Example (uncomment & adapt only if a denial is proven):
+# allow magisk self tun_device chr_file { read write open ioctl }

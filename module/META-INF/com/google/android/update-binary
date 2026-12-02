@@ -1,0 +1,17 @@
+#!/sbin/sh
+#################
+# Magisk/KernelSU/APatch module installer bootstrap
+#################
+umask 022
+OUTFD=$2
+ZIPFILE=$3
+ui_print() { echo "$1"; }
+if [ -f /data/adb/magisk/util_functions.sh ]; then
+  . /data/adb/magisk/util_functions.sh
+elif [ -f /data/adb/ksu/util_functions.sh ]; then
+  . /data/adb/ksu/util_functions.sh
+else
+  echo "! Please install via Magisk / KernelSU / APatch manager"; exit 1
+fi
+install_module
+exit 0

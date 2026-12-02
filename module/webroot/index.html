@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+<meta name="color-scheme" content="dark light">
+<script>
+/* apply saved theme before first paint (no flash): system | light | dark */
+(function(){try{var t=localStorage.getItem('theme')||'system';if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+<title>Clarity</title>
+<!-- Offline only: no CDN. Local fonts via @font-face in fonts.css (optional subset). -->
+<link rel="stylesheet" href="/internal/insets.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/accent.css">
+<link rel="stylesheet" href="css/motion.css">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app" aria-live="polite">
+    <!-- rendered by app.js -->
+  </div>
+
+  <!-- Bottom navigation (icons are inline SVG, 2px stroke, round caps) -->
+  <nav class="nav" id="nav" aria-label="主导航">
+    <div class="nav-row">
+    <button type="button" data-route="home" aria-label="概览">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11L12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/></svg>
+      <span>概览</span>
+    </button>
+    <button type="button" data-route="proxies" aria-label="节点">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/></svg>
+      <span>节点</span>
+    </button>
+    <button type="button" data-route="conns" aria-label="连接">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h13l-3.5-3.5"/><path d="M19 16H6l3.5 3.5"/></svg>
+      <span>连接</span>
+    </button>
+    <button type="button" data-route="settings" aria-label="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/></svg>
+      <span>设置</span>
+    </button>
+    </div>
+  </nav>
+
+  <!-- toast + sheet mount points -->
+  <div id="toast-root"></div>
+  <div id="sheet-root"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/views/home.js"></script>
+  <script src="js/views/proxies.js"></script>
+  <script src="js/views/conns.js"></script>
+  <script src="js/views/mode.js"></script>
+  <script src="js/views/smart.js"></script>
+  <script src="js/views/log.js"></script>
+  <script src="js/views/settings.js"></script>
+  <script src="js/views/more.js"></script>
+  <script src="js/views/editor.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+/* motion.css — animation variables + keyframes (section 9.3.3).
+   Only animate transform & opacity. Respect reduced motion & "精简/关" mode. */
+:root{
+  --t-fast:160ms;
+  --t-base:280ms;
+  --t-slow:420ms;
+  --ease-out:cubic-bezier(.22,1,.36,1);      /* quick start, long soft landing */
+  --ease-in-out:cubic-bezier(.65,0,.35,1);
+  --ease-in:cubic-bezier(.4,0,1,1);
+  --ease-spring:cubic-bezier(.34,1.36,.64,1); /* small overshoot for toggles */
+}
+
+/* page enter: fade + 12px horizontal shift (direction set inline by router) */
+@keyframes pageIn{
+  from{opacity:0; transform:translateX(var(--page-dir,12px));}
+  to{opacity:1; transform:translateX(0);}
+}
+.view-enter{animation:pageIn var(--t-base) var(--ease-out);}
+
+/* card stagger: fade + rise 8px */
+@keyframes cardIn{
+  from{opacity:0; transform:translateY(8px);}
+  to{opacity:1; transform:translateY(0);}
+}
+.card.animate{opacity:0; animation:cardIn var(--t-base) var(--ease-out) forwards;}
+
+/* power button press */
+.power.press{transform:scale(.96); transition:transform var(--t-fast) var(--ease-out);}
+
+/* running breathing ring (home only, running state) */
+@keyframes breathe{
+  0%,100%{opacity:.35; transform:scale(1);}
+  50%{opacity:.9; transform:scale(1.05);}
+}
+.power .ring-breathe{animation:breathe 2.4s var(--ease-in-out) infinite;}
+
+/* spinner ring (starting / loading) */
+@keyframes spin{to{transform:rotate(360deg);}}
+.power .ring-spin{animation:spin 1s linear infinite;}
+
+/* toast slide */
+@keyframes toastIn{from{opacity:0; transform:translate3d(0,-12px,0) scale(.96);} to{opacity:1; transform:none;}}
+@keyframes toastOut{from{opacity:1; transform:none;} to{opacity:0; transform:translate3d(0,-8px,0) scale(.98);}}
+.toast.in{animation:toastIn 340ms var(--ease-spring);}
+.toast.out{animation:toastOut 200ms var(--ease-in) forwards;}
+
+/* error row shake (config save fail) */
+@keyframes shake{0%,100%{transform:translateX(0);}25%{transform:translateX(-4px);}75%{transform:translateX(4px);}}
+.shake{animation:shake 180ms var(--ease-in-out) 2;}
+
+/* list expand (height) via grid rows trick — single transition, no per-frame calc */
+.collapsible{display:grid; grid-template-rows:0fr; transition:grid-template-rows var(--t-base) var(--ease-out);}
+.collapsible.open{grid-template-rows:1fr;}
+.collapsible>div{overflow:hidden;}
+
+/* skeleton shimmer */
+@keyframes shimmer{0%{opacity:.5;}50%{opacity:1;}100%{opacity:.5;}}
+.skeleton{animation:shimmer 1.2s var(--ease-in-out) infinite; background:var(--border); border-radius:10px;}
+
+/* highlight pulse (smart card / current ssid) */
+@keyframes hl{0%{opacity:.6;}100%{opacity:1;}}
+.pulse{animation:hl .8s var(--ease-out) 1;}
+
+/* success check draw */
+@keyframes draw{to{stroke-dashoffset:0;}}
+.check path{stroke-dasharray:24; stroke-dashoffset:24; animation:draw var(--t-slow) var(--ease-out) forwards;}
+
+/* reduced motion / 精简 / 关 */
+@media (prefers-reduced-motion: reduce){
+  .view-enter,.card.animate,.power .ring-breathe,.toast.in,.toast.out,.pulse{animation:none !important;}
+}
+.reduce-motion .view-enter,.reduce-motion .card.animate,.reduce-motion .ring-breathe,.reduce-motion .pulse{animation:none !important;}
+.motion-off *{animation:none !important; transition:none !important;}
+/* spinners still need to spin, otherwise "loading" looks frozen */
+.motion-off .ring-spin,.motion-off .mini-spin{animation:spin 1s linear infinite !important;}
+.motion-lite .ring-breathe,.motion-lite .skeleton,.motion-lite .pulse{animation:none !important;}
+
+/* v1.7.0 */
+.hero .pw .spin{animation:spin 1s linear infinite;}
+.motion-off .hero .pw .spin{animation:spin 1s linear infinite !important;}
+@keyframes riseIn{from{opacity:0;transform:translate3d(0,10px,0);}to{opacity:1;transform:none;}}
+.view>*{animation:riseIn 360ms var(--ease-out) both;}
+.view>*:nth-child(2){animation-delay:35ms}.view>*:nth-child(3){animation-delay:70ms}.view>*:nth-child(4){animation-delay:100ms}
+.view>*:nth-child(5){animation-delay:125ms}.view>*:nth-child(n+6){animation-delay:145ms}
+.motion-lite .view>*,.reduce-motion .view>*{animation:none;}
+@media (prefers-reduced-motion: reduce){ .view>*{animation:none;} }
