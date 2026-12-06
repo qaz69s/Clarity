@@ -368,7 +368,12 @@ do_up() {
         tun_rules "$_ipt" "$_f" "$_pr"; _rc=$?
         if [ "$_rc" != 0 ]; then
           do_down
-          [ "$_rc" = 3 ] && _e="TUN 网卡 $(tun_device) 未出现，内核可能未能创建 TUN（查看日志）" || _e="策略路由设置失败（ip rule / ip route → TUN）"
+          if [ "$_rc" = 3 ]; then
+            _e="TUN 网卡 $(tun_device) 未出现，内核可能未能创建 TUN"
+            # surface concord's own reason (e.g. "Start TUN listening error: ...")
+            _why=$(tail -n 400 "$LOG_FILE" 2>/dev/null | grep -iE 'tun' | grep -v 'proxy: ' | grep -iE 'error|fail|denied|unavailable|not permitted|unsupported' | tail -n 1 | sed 's/^[^]]*\] //' | cut -c1-200)
+            [ -n "$_why" ] && _e="$_e：$_why" || _e="$_e（查看日志）"
+          else _e="策略路由设置失败（ip rule / ip route → TUN）"; fi
           [ "$_f" = 6 ] && _e="IPv6: $_e，可关闭「代理 IPv6」后重试"
           loge "proxy: $_e"; echo "$_e"; return 1
         fi ;;

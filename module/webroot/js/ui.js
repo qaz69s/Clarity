@@ -234,6 +234,12 @@
     for (var i = 0; i < REG.length; i++) if (REG[i][0].test(name || '')) return REG[i][1];
     return (String(name || '?').replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, '').slice(0, 2) || '?').toUpperCase();
   }
+  // display name without emoji (flags etc.); the real name is still used for API calls
+  var EMO = /[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu;
+  function dname(n) {
+    var s = String(n == null ? '' : n), t = s.replace(EMO, '').replace(/\s{2,}/g, ' ').trim();
+    return t || s;
+  }
   function ago(ts) {
     var t = Date.parse(ts || ''); if (!t) return '';
     var s = Math.max(0, (Date.now() - t) / 1000);
@@ -244,5 +250,5 @@
     return Math.round(s / 86400) + ' 天前更新';
   }
 
-  w.UI = { ib: ib, topBar: topBar, delayTone: delayTone, delayText: delayText, fmtSpeed: fmtSpeed, ptype: ptype, isGroup: isGroup, region: region, ago: ago, icon: icon, top: top, sec: sec, note: note, sw: sw, seg: seg, li: li, grp: grp, pick: pick, numberSheet: numberSheet, confirmSheet: confirmSheet, fmtBytes: fmtBytes, fmtUptime: fmtUptime, MODES: MODES };
+  w.UI = { ib: ib, topBar: topBar, delayTone: delayTone, delayText: delayText, fmtSpeed: fmtSpeed, ptype: ptype, isGroup: isGroup, region: region, dname: dname, ago: ago, icon: icon, top: top, sec: sec, note: note, sw: sw, seg: seg, li: li, grp: grp, pick: pick, numberSheet: numberSheet, confirmSheet: confirmSheet, fmtBytes: fmtBytes, fmtUptime: fmtUptime, MODES: MODES };
 })(window, document);

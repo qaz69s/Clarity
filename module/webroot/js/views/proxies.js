@@ -189,8 +189,7 @@
       var c = h('button', { class: 'node' + (n === P[g].now ? ' on' : '') + (n === pending ? ' pending' : ''), type: 'button' }, [
         h('div', { class: 'n-top' }, [
           h('span', { class: 'nflag' + (rg ? ' f-' + (/^[A-Z]{2}$/.test(rg) ? rg : 'X') : ' f-G') }, [rg || String(n).replace(/[^\w\u4e00-\u9fa5]/g, '').charAt(0).toUpperCase() || '?']),
-          h('b', {}, [n]),
-          h('i', { class: 'radio', 'aria-hidden': 'true' })
+          h('b', {}, [UI.dname(n)])
         ]),
         h('div', { class: 'n-foot' }, [h('span', {}, [UI.isGroup(p) ? p.type : UI.ptype(p.type)]),
           (function () {
@@ -226,7 +225,7 @@
         right.classList.add('gpill');
         var row = h('button', { class: 'grow-row' + (isOpen ? ' open' : ''), type: 'button' }, [
           gicon(x, p),
-          h('div', { class: 'grow' }, [h('b', {}, [x]), h('small', {}, [p.type + ' · ' + (UI.isGroup(p) ? (p.now || '—') : '')])]),
+          h('div', { class: 'grow' }, [h('b', {}, [x]), h('small', {}, [p.type + ' · ' + (UI.isGroup(p) ? (p.now ? UI.dname(p.now) : '—') : '')])]),
           right,
           h('span', { class: 'chev' }, ['›'])
         ]);
@@ -294,7 +293,7 @@
         c.classList.toggle('pending', c._name === pending);
       });
       Array.prototype.forEach.call(body.querySelectorAll('.grow-row'), function (r) {
-        if (r._group === g) { var sm = r.querySelector('small'); if (sm) sm.textContent = P[g].type + ' · ' + (P[g].now || '—'); }
+        if (r._group === g) { var sm = r.querySelector('small'); if (sm) sm.textContent = P[g].type + ' · ' + (P[g].now ? UI.dname(P[g].now) : '—'); }
       });
     }
     function pickNode(g, n) {

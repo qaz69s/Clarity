@@ -1,3 +1,9 @@
+# v2.1.1-concord 节点卡片
+
+1. 节点名称不再显示国旗等 emoji 图标（只影响显示，切换节点仍用原名）；策略组副标题和首页出口同样去掉。
+2. 去掉节点卡片右侧的蓝色圆圈，选中节点只靠外圈描边区分；切换中时卡片呼吸闪烁。
+3. TUN 网卡未出现时，错误提示里直接带上内核日志中的 TUN 报错原因。
+
 # v2.0.2-concord TUN 修复
 
 1. 内核换成 Linux 静态版（aarch64 musl，core-musl-2）。Concord 的 Android 版自己不建 TUN（只接管 VpnService 的网卡），所以 TUN / 混合模式起不来；Linux 版会自己打开 /dev/net/tun（没有就创建），root 下可以建 clarity0。

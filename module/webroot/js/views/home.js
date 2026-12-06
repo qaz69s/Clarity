@@ -220,9 +220,9 @@
         var path = [], cur = start, guardN = 0;
         while (cur && UI.isGroup(P[cur]) && guardN++ < 12) { path.push(cur); cur = P[cur].now; }
         var node = P[cur] || { name: cur || 'DIRECT', type: 'Direct' };
-        exName.textContent = node.name || cur || '—';
+        exName.textContent = UI.dname(node.name || cur || '—');
         exBadge.textContent = UI.region(node.name, node.type);
-        exPath.textContent = (path.length ? path.join(' › ') + ' · ' : '') + UI.ptype(node.type);
+        exPath.textContent = (path.length ? path.map(UI.dname).join(' › ') + ' · ' : '') + UI.ptype(node.type);
         var dl = null, bt = '';
         var take = function (hi) { if (hi && hi.length) { var x = hi[hi.length - 1]; if (dl == null || String(x.time || '') > bt) { dl = x.delay; bt = String(x.time || ''); } } };
         take(node.history);
