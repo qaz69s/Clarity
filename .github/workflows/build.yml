@@ -5,6 +5,9 @@ on:
     branches: [clarity]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,3 +32,15 @@ jobs:
         with:
           name: Clarity-apk
           path: app/build/outputs/apk/release/*.apk
+      - name: Read module version
+        id: ver
+        run: echo "v=$(sed -n 's/^version=//p' module/module.prop | tr -d '\r')" >> "$GITHUB_OUTPUT"
+      - name: Publish APK to a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: clarity-${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          name: Clarity ${{ steps.ver.outputs.v }}
+          make_latest: false
+          prerelease: true
+          files: app/build/outputs/apk/release/*.apk
