@@ -112,8 +112,11 @@
 
     // ---------------- state ----------------
     var st = {}, running = false, busy = false, last = null;
-    var upS = [], dnS = [];
-    for (var i = 0; i < N; i++) { upS.push(0); dnS.push(0); }
+    // 速率历史跨页面保留：切回概览时柱状图和数字接着上次画，不从零开始
+    var keep = w.API._homeKeep || (w.API._homeKeep = { upS: [], dnS: [], last: null, tr: '', cn: '', up: null, dn: null });
+    if (keep.upS.length !== N) { keep.upS = []; keep.dnS = []; for (var i = 0; i < N; i++) { keep.upS.push(0); keep.dnS.push(0); } }
+    var upS = keep.upS, dnS = keep.dnS;
+    last = keep.last && Date.now() - keep.last.at < 15000 ? keep.last : null;
 
     var memV = 0, memAt = 0;
     function fmtMem(b) { return UI.fmtBytes(b).replace(/\.\d+ MB/, ' MB'); }
@@ -190,7 +193,15 @@
 
     function loadExit() {
       if (!running) return;
-      Promise.all([w.API.configs(), w.API.proxies(), w.API.providers().catch(function () { return {}; })]).then(function (r) {
+      Promise.all([w.API.configs(), w.API.proxies(), w.API.providers().catch(function () { return {}; })]).then(applyExit, function (e) {
+        if (!alive || exShown) return;
+        exName.textContent = '无法读取'; exPath.textContent = (e && e.message) || '控制器不可用'; exBadge.textContent = '!';
+      });
+    }
+    var exShown = false;
+    function applyExit(r) {
+        if (!alive) return;
+        exShown = true;
         var cfg = r[0] || {}, P = (r[1] && r[1].proxies) || {};
         var pv = (r[2] && r[2].providers) || {};
         Object.keys(pv).forEach(function (k) { ((pv[k] && pv[k].proxies) || []).forEach(function (x) { if (x && x.name && !P[x.name]) P[x.name] = x; }); });
@@ -219,9 +230,6 @@
         if (node.type === 'Direct') { exDelay.className = 'dpill ok'; exDelay.textContent = '直连'; }
         else if (dl == null) exDelay.className = 'dpill hidden';
         else { exDelay.className = 'dpill ' + UI.delayTone(dl); exDelay.textContent = UI.delayText(dl); }
-      }, function (e) {
-        exName.textContent = '无法读取'; exPath.textContent = (e && e.message) || '控制器不可用'; exBadge.textContent = '!';
-      });
     }
 
     // mini bars: the newest BARS samples of download speed; heights glide with transform only
@@ -246,9 +254,11 @@
           upN.textContent = a[0]; upU.textContent = ' ' + a[1]; dnN.textContent = b[0]; dnU.textContent = ' ' + b[1];
           drawChart(true);
         }
-        last = { at: now, dn: dn, up: up };
-        setNU(tv.tr, UI.fmtBytes(dn + up));
-        tv.cn.textContent = String((c.connections || []).length);
+        last = keep.last = { at: now, dn: dn, up: up };
+        keep.tr = UI.fmtBytes(dn + up); keep.cn = String((c.connections || []).length);
+        keep.dn = [dnN.textContent, dnU.textContent]; keep.up = [upN.textContent, upU.textContent];
+        setNU(tv.tr, keep.tr);
+        tv.cn.textContent = keep.cn;
         var mem = memV || c.memory || (st && st.rss ? st.rss * 1024 : 0);
         tv.mem.textContent = mem ? ' / ' + fmtMem(mem) : '';
         memTick();
@@ -285,7 +295,7 @@
         if (busy || !alive) return;
         s._at = Date.now();
         paint(s);
-        if (running && !wasRunning) loadExit();
+        if (running && !wasRunning) { showCached(); loadExit(); }
         wasRunning = running;
       }, function (e) { stLine.textContent = '状态未知'; meta.textContent = '无法执行模块脚本：' + (e && e.message || e); }); }
       else if (running && !busy && st._at) upLine.textContent = WEEK[new Date().getDay()] + ' · 已运行 ' + guard((st.uptime || 0) + (Date.now() - st._at) / 1000);
@@ -295,6 +305,19 @@
     }
 
     if (w.API.statusCache) paint(w.API.statusCache);
+    // 上次的数字和出口先画出来，再等控制器
+    var cachedShown = false;
+    function showCached() {
+      if (cachedShown || !running) return;
+      cachedShown = true;
+      if (keep.tr && keep.last && Date.now() - keep.last.at < 60000) {
+        setNU(tv.tr, keep.tr); tv.cn.textContent = keep.cn;
+        if (keep.dn) { dnN.textContent = keep.dn[0]; dnU.textContent = keep.dn[1]; upN.textContent = keep.up[0]; upU.textContent = keep.up[1]; }
+      }
+      var cc = w.API.cached('configs'), cp = w.API.cached('proxies');
+      if (cc && cp && !exShown) try { applyExit([cc, cp, w.API.cached('providers') || {}]); } catch (e) {}
+    }
+    showCached();
     memTick();
     drawChart();
     paintCore();

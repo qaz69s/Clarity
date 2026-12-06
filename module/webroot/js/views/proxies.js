@@ -108,7 +108,13 @@
       return Promise.all([w.API.proxies(), w.API.configs().catch(function () { return {}; }), w.API.providers().catch(function () { return {}; })]).catch(function (e) {
         // controller unreachable: tell "core stopped" apart from a transport problem
         return w.API.status().then(function (s) { if (!s.running) throw { stopped: true }; throw e; });
-      }).then(function (r) {
+      }).then(function (r) { apply(r); }, function (e) {
+        if (hadCache && !(e && e.stopped)) { w.toast('节点刷新失败：' + ((e && e.message) || e), 'error'); return; }
+        fail(e);
+      });
+    }
+    var hadCache = false;
+    function apply(r) {
         P = (r[0] && r[0].proxies) || {};
         // nodes from proxy-providers are not always listed in /proxies: merge them
         var pv = (r[2] && r[2].providers) || {};
@@ -123,7 +129,8 @@
           open = groups.filter(function (g) { return P[g].type === 'Selector'; })[0] || groups[0] || '';
         }
         paint();
-      }, function (e) {
+    }
+    function fail(e) {
         body.innerHTML = '';
         if (e && e.stopped) body.appendChild(h('div', { class: 'empty' }, ['内核未运行']));
         else {
@@ -131,7 +138,6 @@
           body.appendChild(h('div', { class: 'error-state' }, [h('div', {}, ['无法读取节点：' + ((e && e.message) || e)]),
             h('div', { class: 'small mt8' }, ['请检查 external-controller。']), b]));
         }
-      });
     }
 
     // newest measurement: this session's test, else mihomo history (default URL),
@@ -382,6 +388,14 @@
       w.sheet(box);
     }
 
+    // 先用缓存把列表画出来（切页 / 冷启动都不等控制器），随后 load() 用新数据替换
+    (function () {
+      var cp = w.API.cached('proxies');
+      if (cp && cp.proxies && Object.keys(cp.proxies).length) {
+        hadCache = true;
+        try { apply([cp, w.API.cached('configs') || {}, w.API.cached('providers') || {}]); } catch (e) { hadCache = false; }
+      }
+    })();
     load().then(function () { if (silentDue()) setTimeout(function () { testAll(true); }, 600); });
     // background refresh, skipped while the user is touching the list
     timer = setInterval(function () {

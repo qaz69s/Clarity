@@ -11,7 +11,7 @@ val moduleProp = Properties().apply { moduleDir.resolve("module.prop").inputStre
 val moduleId: String = moduleProp.getProperty("id")
 val moduleVersion: String = moduleProp.getProperty("version")
 val moduleVersionCode: Int = moduleProp.getProperty("versionCode").trim().toInt()
-val appUiRev: Int = 5
+val appUiRev: Int = 6
 
 val genAssets = layout.buildDirectory.dir("generated/clarityAssets")
 

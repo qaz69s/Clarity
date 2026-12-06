@@ -350,7 +350,7 @@
     // transport: 'fetch' (WebView talks to the controller) or 'shell' (ctl.sh via ksu.exec).
     // Decided once by a 2.5 s probe instead of letting every poll wait for a timeout;
     // in shell mode the probe is retried every 60 s. Identical GETs share one request.
-    ctlMode: null,
+    ctlMode: (function () { try { return localStorage.getItem('clarity.ctlMode') === 'fetch' ? 'fetch' : null; } catch (e) { return null; } })(),
     _mcInflight: {},
     ctlProbe: function () {
       if (api._probeP) return api._probeP;
@@ -364,6 +364,7 @@
                 function () { clearTimeout(t); return 'shell'; });
       }).then(function (m) {
         api.ctlMode = m;
+        try { localStorage.setItem('clarity.ctlMode', m); } catch (e) {}
         if (m === 'shell') setTimeout(function () { api._probeP = null; }, 60000);
         return m;
       }, function (e) { api._probeP = null; throw e; });
@@ -423,7 +424,37 @@
     // poll interval for live views: shell transport costs one su call per request
     pollMs: function (fast) { return api.ctlMode === 'shell' ? Math.max(fast * 2, 3000) : fast; },
     TEST_URL: 'https://www.gstatic.com/generate_204',
-    proxies: function () { return api.mc('GET', '/proxies'); },
+    // ---- v2.1 缓存：节点 / 配置 / 订阅的上一次结果，内存 + localStorage，界面先画缓存再刷新 ----
+    _cache: {},
+    cached: function (k) {
+      if (api._cache[k]) return api._cache[k];
+      try { var v = JSON.parse(localStorage.getItem('clarity.c.' + k) || 'null'); if (v) api._cache[k] = v; return v; } catch (e) { return null; }
+    },
+    _keep: function (k, p, slim) {
+      return p.then(function (j) {
+        if (j && typeof j === 'object') {
+          api._cache[k] = j;
+          clearTimeout(api['_ct' + k]);
+          api['_ct' + k] = setTimeout(function () {
+            try { localStorage.setItem('clarity.c.' + k, JSON.stringify(slim ? slim(j) : j)); } catch (e) {}
+          }, 400);
+        }
+        return j;
+      });
+    },
+    proxies: function () {
+      // 存盘只留每个节点最后一条测速记录，体积小、解析快
+      return api._keep('proxies', api.mc('GET', '/proxies'), function (j) {
+        var o = {}, P = (j && j.proxies) || {};
+        Object.keys(P).forEach(function (n) {
+          var x = P[n], c = {}; for (var k in x) if (k !== 'history' && k !== 'extra') c[k] = x[k];
+          if (x.history && x.history.length) c.history = [x.history[x.history.length - 1]];
+          if (x.extra) { c.extra = {}; Object.keys(x.extra).forEach(function (u) { var hi = x.extra[u] && x.extra[u].history; c.extra[u] = { history: hi && hi.length ? [hi[hi.length - 1]] : [] }; }); }
+          o[n] = c;
+        });
+        return { proxies: o };
+      });
+    },
     selectProxy: function (group, name) { return api.mc('PUT', '/proxies/' + encodeURIComponent(group), { name: name }); },
     groupDelay: function (group, url) {
       return api.mc('GET', '/group/' + encodeURIComponent(group) + '/delay?url=' + encodeURIComponent(url || api.TEST_URL) + '&timeout=5000', null, 30000);
@@ -473,9 +504,16 @@
     connections: function () { return api.mc('GET', '/connections', null, 4000); },
     closeConn: function (id) { return api.mc('DELETE', '/connections/' + encodeURIComponent(id)); },
     closeAll: function () { return api.mc('DELETE', '/connections'); },
-    configs: function () { return api.mc('GET', '/configs'); },
+    configs: function () { return api._keep('configs', api.mc('GET', '/configs')); },
     setRunMode: function (m) { return api.mc('PATCH', '/configs', { mode: m }); },
-    providers: function () { return api.mc('GET', '/providers/proxies'); },
+    providers: function () {
+      return api._keep('providers', api.mc('GET', '/providers/proxies'), function (j) {
+        var o = {}, pv = (j && j.providers) || {};
+        Object.keys(pv).forEach(function (k) { var x = pv[k] || {}, c = {}; for (var f in x) if (f !== 'proxies') c[f] = x[f];
+          c.proxies = (x.proxies || []).map(function (n) { var m = {}; for (var f2 in n) if (f2 !== 'history' && f2 !== 'extra') m[f2] = n[f2]; return m; }); o[k] = c; });
+        return { providers: o };
+      });
+    },
     updateProvider: function (name) { return api.mc('PUT', '/providers/proxies/' + encodeURIComponent(name), null, 60000); },
 
     // settings.ini read: parse via a tiny inline reader
