@@ -5,6 +5,9 @@
 
   var MODE_LABEL = { tun: 'TUN', tproxy: 'TPROXY', redirect: 'REDIRECT', mixed: '混合' };
   var N = 60;
+  var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  // '1.72 GB' -> 1.72<small>GB</small>
+  function setNU(el, str) { var m = String(str).match(/^([\d.]+)\s*(.*)$/); if (!m) { el.textContent = str; return; } el.textContent = m[1]; if (m[2]) el.appendChild(document.createElement('small')).textContent = m[2]; }
   var timer = null, offVis = null, alive = false;
 
   function guard(sec) {
@@ -37,68 +40,75 @@
   function render(root) {
     var UI = w.UI, h = w.h;
     alive = true;
-    root.appendChild(UI.topBar('Clarity', [
+    var topEl = UI.topBar('Clarity', [
       UI.ib('doc', function () { location.hash = '#/log'; }, '运行日志'),
       UI.ib('refresh', function () { tick(true); loadExit(); }, '刷新')
-    ]));
+    ]);
+    // 标题上方一行小字：星期 · 运行时长（随 tick 更新）
+    var upLine = h('small', { class: 't-sub' }, [WEEK[new Date().getDay()]]);
+    var h1 = topEl.querySelector('h1');
+    var tw = h('div', { class: 't-wrap' }, [upLine]); h1.parentNode.insertBefore(tw, h1); tw.appendChild(h1);
+    root.appendChild(topEl);
 
     var coreBox = h('div', { class: 'hidden' });
     root.appendChild(coreBox);
 
-    // ---- hero ----
+    // ---- bento: 电源块（左，占两行）+ 流量 + 连接·内存 ----
     var stLine = h('span', {}, ['—']);
     var big = h('div', { class: 'h-big' }, ['—']);
-    var meta = h('div', { class: 'h-meta' }, ['']);
+    var hint = h('div', { class: 'h-hint' }, ['']);
     var power = UI.sw(false, function (v) { return toggle(v); }, '启动或停止代理');
     power.classList.add('h-sw');
-    var tv = { tr: h('b', {}, ['—']), cn: h('b', {}, ['—']), mem: h('b', {}, ['—']) };
+    var tv = { tr: h('b', {}, ['—']), cn: h('span', {}, ['—']), mem: h('small', {}, ['']) };
     var hero = h('div', { class: 'hero2 off' }, [
-      h('div', { class: 'h-row' }, [h('div', { class: 'h-st' }, [h('i'), stLine]), power]),
-      big, meta,
-      h('div', { class: 'h-tiles' }, [
-        h('div', {}, [h('span', {}, ['流量']), tv.tr]),
-        h('div', {}, [h('span', {}, ['连接']), tv.cn]),
-        h('div', {}, [h('span', {}, ['内存']), tv.mem])
-      ])
+      h('div', { class: 'h-st' }, [h('i'), stLine]), power, h('div', {}, [big, hint])
     ]);
-    root.appendChild(hero);
+    hero.addEventListener('click', function (e) { if (e.target === hero || e.target === big || e.target === hint) power.click(); });
+    var bento = h('div', { class: 'bento' }, [
+      hero,
+      h('div', { class: 'bt' }, [h('span', { class: 'bt-l' }, ['本次流量']), tv.tr]),
+      h('div', { class: 'bt' }, [h('span', { class: 'bt-l' }, ['连接 · 内存']), h('b', {}, [tv.cn, tv.mem])])
+    ]);
+    root.appendChild(bento);
     var errNote = h('div', { class: 'hidden' });
     root.appendChild(errNote);
+
+    // ---- realtime speed: 大数字 + 迷你柱状图 ----
+    var upN = h('b', { class: 'c-up' }, ['—']), upU = h('small', {}, ['']);
+    var dnN = h('b', { class: 'c-dn' }, ['—']), dnU = h('small', {}, ['']);
+    var BARS = 14, bars = [];
+    var barBox = h('div', { class: 'bars', 'aria-hidden': 'true' });
+    for (var bi = 0; bi < BARS; bi++) { var bar = h('i'); bars.push(bar); barBox.appendChild(bar); }
+    var spdCard = h('div', { class: 'card2 spd' }, [
+      h('div', { class: 'spd-l' }, [
+        h('div', { class: 'c2-head' }, [h('span', {}, ['实时速率'])]),
+        h('div', { class: 'dn' }, [dnN, dnU, h('small', {}, [' ↓'])]),
+        h('div', { class: 'up' }, [h('small', {}, ['↑ ']), upN, upU])
+      ]),
+      barBox
+    ]);
+    root.appendChild(spdCard);
 
     // ---- outbound mode (core) ----
     var runMode = null;
     var modeSeg = UI.seg([['rule', '规则'], ['global', '全局'], ['direct', '直连']], '', function (v) { setRunMode(v); }, '出站模式');
     modeSeg.classList.add('seg-card');
-    root.appendChild(modeSeg);
-
-    // ---- realtime speed ----
-    var upN = h('b', { class: 'c-up' }, ['—']), upU = h('small', {}, ['']);
-    var dnN = h('b', { class: 'c-dn' }, ['—']), dnU = h('small', {}, ['']);
-    var svgNS = 'http://www.w3.org/2000/svg';
-    var svg = d.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 300 84'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'chart');
-    svg.innerHTML = '<defs><linearGradient id="gdn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--primary)" stop-opacity=".28"/>' +
-      '<stop offset="1" stop-color="var(--primary)" stop-opacity="0"/></linearGradient></defs>' +
-      '<g class="ser"><path class="a-dn" fill="url(#gdn)"/><path class="l-dn" fill="none"/><path class="l-up" fill="none"/></g>';
-    var spdCard = h('div', { class: 'card2' }, [
-      h('div', { class: 'c2-head' }, [h('span', {}, ['速率']), h('span', { class: 'dim' }, ['60s'])]),
-      h('div', { class: 'rates' }, [h('div', {}, [upN, upU, h('small', {}, [' ↑'])]), h('div', {}, [dnN, dnU, h('small', {}, [' ↓'])])]),
-      svg
-    ]);
-    root.appendChild(spdCard);
+    root.appendChild(h('div', { class: 'card2 modes-card' }, [h('div', { class: 'c2-head' }, [h('span', {}, ['出站模式'])]), modeSeg]));
 
     // ---- current exit ----
     var exBadge = h('div', { class: 'cc' }, ['—']);
     var exName = h('b', {}, ['—']);
     var exPath = h('small', {}, ['']);
     var exDelay = h('span', { class: 'dpill hidden' }, ['']);
-    var exitCard = h('div', { class: 'card2' }, [
-      h('div', { class: 'c2-head' }, [h('span', {}, ['出口']), (function () {
+    var exitCard = h('div', { class: 'card2 exit-card' }, [
+      h('div', { class: 'c2-head' }, [h('span', {}, ['当前出口']), (function () {
         var a = h('button', { class: 'link' }, ['切换']); a.addEventListener('click', function () { location.hash = '#/proxies'; }); return a;
       })()]),
       h('div', { class: 'exit' }, [exBadge, h('div', { class: 'grow' }, [exName, exPath]), exDelay])
     ]);
     root.appendChild(exitCard);
+    var meta = h('div', { class: 'h-meta' }, ['']);
+    root.appendChild(meta);
 
     // ---------------- state ----------------
     var st = {}, running = false, busy = false, last = null;
@@ -110,7 +120,7 @@
     function memTick() {
       if (!running || Date.now() - memAt < 5000) return;
       memAt = Date.now();
-      w.API.memory().then(function (v) { if (v && alive && running) { memV = v; tv.mem.textContent = fmtMem(v); } });
+      w.API.memory().then(function (v) { if (v && alive && running) { memV = v; tv.mem.textContent = ' / ' + fmtMem(v); } });
     }
     function paint(s) {
       st = s || {};
@@ -120,13 +130,15 @@
       power.setAttribute('aria-checked', running ? 'true' : 'false');
       var ml = MODE_LABEL[st.mode] || MODE_LABEL.tproxy;
       if (running) {
-        if (!memV && st.rss) tv.mem.textContent = fmtMem(st.rss * 1024);
-        stLine.textContent = '运行中 · ' + ml;
-        big.textContent = clock(st.uptime); big.classList.add('num');
+        if (!memV && st.rss) tv.mem.textContent = ' / ' + fmtMem(st.rss * 1024);
+        stLine.textContent = ml + ' · 运行中';
+        big.textContent = '已连接'; hint.textContent = '点按断开';
+        upLine.textContent = WEEK[new Date().getDay()] + ' · 已运行 ' + guard(st.uptime);
       } else {
-        stLine.textContent = (st.state === 'paused_by_smart' ? '已暂停' : st.state === 'disabled' ? '已停用' : '未运行') + ' · ' + ml;
-        big.classList.remove('num'); big.textContent = st.state === 'paused_by_smart' ? '智能暂停' : st.state === 'disabled' ? '已停用' : '已停止';
-        tv.tr.textContent = '—'; tv.cn.textContent = '—'; tv.mem.textContent = '—'; last = null;
+        stLine.textContent = ml + ' · ' + (st.state === 'paused_by_smart' ? '已暂停' : st.state === 'disabled' ? '已停用' : '未运行');
+        big.textContent = st.state === 'paused_by_smart' ? '智能暂停' : st.state === 'disabled' ? '已停用' : '未连接'; hint.textContent = '点按连接';
+        upLine.textContent = WEEK[new Date().getDay()] + ' · 未运行';
+        tv.tr.textContent = '—'; tv.cn.textContent = '—'; tv.mem.textContent = ''; last = null;
       }
       var ver = st.version && st.version !== 'not installed' ? ('Concord ' + String(st.version).replace(/^v?/, 'v')) : '内核未安装';
       meta.textContent = running ? (ver + ' · PID ' + st.pid) : ver;
@@ -140,7 +152,7 @@
 
     function setBusy(text) {
       busy = !!text;
-      if (text) { big.classList.remove('num'); big.textContent = text; hero.classList.add('busy'); } else hero.classList.remove('busy');
+      if (text) { big.textContent = text; hint.textContent = '请稍候'; hero.classList.add('busy'); } else hero.classList.remove('busy');
     }
 
     function toggle(on) {
@@ -212,26 +224,11 @@
       });
     }
 
-    // the series is drawn one step wider than the box and slides left over one poll
-    // interval, so the curve flows continuously instead of jumping once a second
-    var STEP = 300 / (N - 2);
-    function drawChart(animate) {
-      var mx = 1024;
-      for (var i = 0; i < N; i++) { if (upS[i] > mx) mx = upS[i]; if (dnS[i] > mx) mx = dnS[i]; }
-      mx *= 1.18;
-      var pts = function (arr) { return arr.map(function (v, i) { return [i * STEP, 80 - (v / mx) * 70]; }); };
-      var pd = smooth(pts(dnS)), pu = smooth(pts(upS)), end = ((N - 1) * STEP).toFixed(1);
-      var g = svg.querySelector('.ser');
-      g.style.transition = 'none';
-      g.style.transform = 'translateX(0)';
-      svg.querySelector('.l-dn').setAttribute('d', pd);
-      svg.querySelector('.a-dn').setAttribute('d', pd + 'L' + end + ',84L0,84Z');
-      svg.querySelector('.l-up').setAttribute('d', pu);
-      if (animate && w.Motion && w.Motion.tier !== 'off') {
-        void g.getBoundingClientRect();
-        g.style.transition = 'transform ' + w.API.pollMs(1000) + 'ms linear';
-      }
-      g.style.transform = 'translateX(-' + STEP.toFixed(2) + 'px)';
+    // mini bars: the newest BARS samples of download speed; heights glide with transform only
+    function drawChart() {
+      var mx = 1024, off = N - BARS;
+      for (var i = off; i < N; i++) if (dnS[i] > mx) mx = dnS[i];
+      for (i = 0; i < BARS; i++) bars[i].style.transform = 'scaleY(' + Math.max(0.08, dnS[off + i] / mx).toFixed(3) + ')';
     }
 
     var trBusy = false, trFail = 0;
@@ -250,10 +247,10 @@
           drawChart(true);
         }
         last = { at: now, dn: dn, up: up };
-        tv.tr.textContent = UI.fmtBytes(dn + up);
+        setNU(tv.tr, UI.fmtBytes(dn + up));
         tv.cn.textContent = String((c.connections || []).length);
         var mem = memV || c.memory || (st && st.rss ? st.rss * 1024 : 0);
-        tv.mem.textContent = mem ? fmtMem(mem) : '—';
+        tv.mem.textContent = mem ? ' / ' + fmtMem(mem) : '';
         memTick();
       }, function (e) {
         trBusy = false;
@@ -291,7 +288,7 @@
         if (running && !wasRunning) loadExit();
         wasRunning = running;
       }, function (e) { stLine.textContent = '状态未知'; meta.textContent = '无法执行模块脚本：' + (e && e.message || e); }); }
-      else if (running && !busy && st._at) big.textContent = clock((st.uptime || 0) + (Date.now() - st._at) / 1000);
+      else if (running && !busy && st._at) upLine.textContent = WEEK[new Date().getDay()] + ' · 已运行 ' + guard((st.uptime || 0) + (Date.now() - st._at) / 1000);
       if (n % 20 === 19) loadExit();
       n++;
       traffic();

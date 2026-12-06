@@ -45,7 +45,7 @@
       else root.removeAttribute('data-theme');
       var meta = d.querySelector('meta[name="theme-color"]');
       if (!meta) { meta = d.createElement('meta'); meta.name = 'theme-color'; d.head.appendChild(meta); }
-      meta.content = this.resolved() === 'light' ? '#F3F4F8' : '#08090C';
+      meta.content = this.resolved() === 'light' ? '#FFF8E7' : '#17150F';
     },
     set: function (m) { this.mode = m; try { localStorage.setItem('theme', m); } catch (e) {} this.apply(); },
     accent: 'green',

@@ -81,11 +81,16 @@
 
     var boltBtn = UI.ib('bolt', function () { testAll(false); }, '测速');
     boltBtn.classList.add('bolt-btn');
-    root.appendChild(UI.topBar('节点', [
+    var topEl = UI.topBar('节点', [
       boltBtn,
       UI.ib('search', function () { searchBox.classList.toggle('hidden'); if (!searchBox.classList.contains('hidden')) inp.focus(); else { inp.value = ''; q = ''; paint(); } }, '搜索'),
       UI.ib('filter', openFilter, '排序与筛选')
-    ]));
+    ]);
+    // 标题上方一行小字：节点数 · 上次测速
+    var subLine = h('small', { class: 't-sub' }, ['\u00a0']);
+    var h1 = topEl.querySelector('h1');
+    var tw = h('div', { class: 't-wrap' }, [subLine]); h1.parentNode.insertBefore(tw, h1); tw.appendChild(h1);
+    root.appendChild(topEl);
     root.appendChild(searchBox);
     var body = h('div', {}, [h('div', { class: 'skeleton-block', style: 'height:280px' })]);
     root.appendChild(body);
@@ -174,8 +179,13 @@
     function nodeCard(g, n, gurl) {
       var p = P[n] || { name: n }, dl = delayOf(n, 0, gurl);
       var tone = dl === -1 ? 'ok' : dl == null ? 'none' : UI.delayTone(dl);
+      var rg = UI.isGroup(p) ? '' : UI.region(n, p.type);
       var c = h('button', { class: 'node' + (n === P[g].now ? ' on' : '') + (n === pending ? ' pending' : ''), type: 'button' }, [
-        h('b', {}, [n]),
+        h('div', { class: 'n-top' }, [
+          h('span', { class: 'nflag' + (rg ? ' f-' + (/^[A-Z]{2}$/.test(rg) ? rg : 'X') : ' f-G') }, [rg || String(n).replace(/[^\w\u4e00-\u9fa5]/g, '').charAt(0).toUpperCase() || '?']),
+          h('b', {}, [n]),
+          h('i', { class: 'radio', 'aria-hidden': 'true' })
+        ]),
         h('div', { class: 'n-foot' }, [h('span', {}, [UI.isGroup(p) ? p.type : UI.ptype(p.type)]),
           (function () {
             var txt = dl === -1 ? '直连' : dl == null ? '—' : dl <= 0 ? '超时' : String(dl);
@@ -188,8 +198,17 @@
       c.addEventListener('click', function () { pickNode(g, n, c); });
       return c;
     }
+    function paintSub() {
+      var n = 0;
+      Object.keys(P).forEach(function (k) { var p = P[k]; if (p && !UI.isGroup(p) && p.type !== 'Direct' && !/^(Reject|Pass|Compatible)/.test(p.type)) n++; });
+      var t = 0; try { t = Number(localStorage.getItem(SILENT_KEY)) || 0; } catch (e) {}
+      var s = n + ' 个节点';
+      if (t) { var m = Math.floor((Date.now() - t) / 60000); s += ' · ' + (m < 1 ? '刚刚测速' : m < 60 ? m + ' 分钟前测速' : m < 1440 ? Math.floor(m / 60) + ' 小时前测速' : Math.floor(m / 1440) + ' 天前测速'); }
+      subLine.textContent = s;
+    }
     function paint() {
       if (!alive) return;
+      paintSub();
       if (!groups.length) { body.innerHTML = ''; body.appendChild(h('div', { class: 'empty' }, ['配置中没有策略组。'])); return; }
       var card = h('div', { class: 'card2 glist acc' });
       groups.forEach(function (x) {
@@ -340,6 +359,7 @@
         testing = false; boltBtn.classList.remove('busy');
         try { localStorage.setItem(SILENT_KEY, String(Date.now())); } catch (e) {}
         Object.keys(D).forEach(function (n) { if (D[n] > 0) ok++; });
+        if (alive) paintSub();
         if (!quiet && alive) w.toast(fail && fail === done ? '测速失败，检查控制器' : '测速完成：' + ok + ' 个节点可用', fail === done ? 'err' : 'ok', 1800);
       });
     }
