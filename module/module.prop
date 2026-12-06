@@ -1,7 +1,7 @@
 id=mihomo-tun
 name=Clarity
-version=v2.1.1-concord
-versionCode=20101
+version=v2.1.2-concord
+versionCode=20102
 author=you
 description=Concord (Rust, Clash-compatible) core launcher with TUN / TPROXY / REDIRECT / mixed transparent proxy (module-managed routing), Wi-Fi smart start/stop and watchdog. Outbound rules and DNS stay in your own config.yaml.
 updateJson=
