@@ -1,3 +1,8 @@
+# v2.1.3-concord TUN IPv6 路由
+
+1. 修复 TUN / 混合模式起不来：内核在 Android 上加 IPv6 默认路由 `::/0 via fdfe:dcba:9876::2` 时报 Host is unreachable，整个 TUN 回滚。新内核（qaz69s/concord 带 `-p` 后缀的 release）改为 IPv6 默认路由直接走网卡、不带网关。请在「检查/更新内核」里更新内核。
+2. TUN 报错提示里网卡名偶尔为空的问题。
+
 # v2.1.2-concord 节点头像
 
 1. 去掉节点卡片左侧的地区文字头像（马来/US/HK 等），节点名里的国旗恢复显示。

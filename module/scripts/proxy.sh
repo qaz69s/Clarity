@@ -365,11 +365,12 @@ do_up() {
     case "$MODE" in
       tun|mixed)
         _pr="tcp udp"; [ "$MODE" = mixed ] && _pr="udp"
+        _tdev=$(tun_device)
         tun_rules "$_ipt" "$_f" "$_pr"; _rc=$?
         if [ "$_rc" != 0 ]; then
           do_down
           if [ "$_rc" = 3 ]; then
-            _e="TUN 网卡 $(tun_device) 未出现，内核可能未能创建 TUN"
+            _e="TUN 网卡 ${_tdev:-clarity0} 未出现，内核可能未能创建 TUN"
             # surface concord's own reason (e.g. "Start TUN listening error: ...")
             _why=$(tail -n 400 "$LOG_FILE" 2>/dev/null | grep -iE 'tun' | grep -v 'proxy: ' | grep -iE 'error|fail|denied|unavailable|not permitted|unsupported' | tail -n 1 | sed 's/^[^]]*\] //' | cut -c1-200)
             [ -n "$_why" ] && _e="$_e：$_why" || _e="$_e（查看日志）"
