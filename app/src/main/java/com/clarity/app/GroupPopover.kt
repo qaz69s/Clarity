@@ -64,9 +64,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /** 只露出左上角 w×h 的圆角矩形（随进度每帧换一个实例，graphicsLayer 会重算轮廓） */
-private data class PartShape(val w: Float, val h: Float, val r: Float) : Shape {
+private data class PartShape(val x: Float, val w: Float, val h: Float, val r: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Rounded(RoundRect(0f, 0f, w.coerceAtLeast(0f), h.coerceAtLeast(0f), CornerRadius(r)))
+        Outline.Rounded(RoundRect(x, 0f, x + w.coerceAtLeast(0f), h.coerceAtLeast(0f), CornerRadius(r)))
 }
 
 /**
@@ -112,7 +112,7 @@ fun GroupPopoverHost(vm: AppVm) {
     LaunchedEffect(g, visible) {
         if (visible) {
             // 先等内容量好真实高度再起动画，避免中途目标变化导致整体跳一下
-            withTimeoutOrNull(120) { snapshotFlow { contentH }.first { it > 0f } }
+            withTimeoutOrNull(40) { snapshotFlow { contentH }.first { it > 0f } }
             // 打开：轻微回弹的弹簧（视频里面板到位时有一点点过冲）
             prog.animateTo(1f, if (Motion.on) spring<Float>(dampingRatio = 0.78f, stiffness = 380f) else snap<Float>())
         } else {
@@ -137,16 +137,19 @@ fun GroupPopoverHost(vm: AppVm) {
         val wantH = with(d) { (72.dp + 72.dp * rows + 14.dp).toPx() }
         val bottomLimit = h - navPx + with(d) { 40.dp.toPx() }
         val maxH = minOf(h * 0.72f, bottomLimit - pad).coerceAtLeast(with(d) { 220.dp.toPx() })
-        // 以实际排版高度为准（节点名可能两行），首帧用估算值
-        val tH = (if (contentH > 0f) contentH else wantH).coerceAtMost(maxH)
         val o = PxPop.origin.translate(-hostOff)
         val src = if (o.width <= 0f) Rect(pad, h / 3f, w - pad, h / 3f + with(d) { 62.dp.toPx() }) else o
         // 展开方向跟着卡片所在的角走：左列向右、右列向左；上半部向下、下半部向上
         val fromRight = src.center.x > w / 2f + 1f
         val growUp = src.center.y > (pad + bottomLimit) / 2f
         val e = with(d) { 6.dp.toPx() }
-        val tTop = (if (growUp) src.bottom + e - tH else src.top - e).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
-        val target = Rect(pad, tTop, w - pad, tTop + tH)
+        // 目标矩形只在布局/绘制阶段读取：量到真实高度时不会让整个浮层重组（下方卡片向上长时不再卡一下）
+        fun tgt(): Rect {
+            val tH = (if (contentH > 0f) contentH else wantH).coerceAtMost(maxH)
+            val tTop = (if (growUp) src.bottom + e - tH else src.top - e).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
+            return Rect(pad, tTop, w - pad, tTop + tH)
+        }
+        val tW = w - 2 * pad
         val narrow = src.width < (w - 2 * pad) * 0.8f
         // 头部高度 = 原卡片高度：t=0 时头部与原卡片逐像素重合
         val headH = if (o.height > 0f) with(d) { o.height.toDp() } else 68.dp
@@ -167,7 +170,7 @@ fun GroupPopoverHost(vm: AppVm) {
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = xf(prog.value) }.drawBehind {
                 val t = prog.value
-                val r = mixRect(src, target, t)
+                val r = mixRect(src, tgt(), t)
                 val cr = CornerRadius(mix(r0, r1, t.coerceIn(0f, 1f)))
                 val sh = t.coerceIn(0f, 1f)
                 drawRoundRect(Color.Black.copy(alpha = 0.06f * sh), Offset(r.left, r.top + 10.dp.toPx() * sh), r.size, cr)
@@ -180,17 +183,18 @@ fun GroupPopoverHost(vm: AppVm) {
         // 并裁到当前矩形里；头部从第一帧就可见，所以不会出现空白卡片，也不会错位叠字
         Box(
             Modifier
-                .offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
-                .width(with(d) { target.width.toDp() })
+                .offset { tgt().let { IntOffset(it.left.roundToInt(), it.top.roundToInt()) } }
+                .width(with(d) { tW.toDp() })
                 .heightIn(max = with(d) { maxH.toDp() })
                 .onSizeChanged { contentH = it.height.toFloat() }
                 .graphicsLayer {
                     val t = prog.value
-                    val r = mixRect(src, target, t)
+                    val r = mixRect(src, tgt(), t)
                     // 节点区锚在卡片那一侧，只往外“揭开”，不横向滑动
-                    translationX = if (fromRight) r.right - target.right else r.left - target.left
-                    translationY = r.top - target.top
-                    shape = PartShape(r.width, r.height, mix(r0, r1, t.coerceIn(0f, 1f)))
+                    translationX = if (fromRight) r.right - tgt().right else r.left - tgt().left
+                    translationY = r.top - tgt().top
+                    // 裁剪框必须和当前矩形重合：右列从右侧开始的那一段，左列从左侧
+                    shape = PartShape(if (fromRight) tW - r.width else 0f, r.width, r.height, mix(r0, r1, t.coerceIn(0f, 1f)))
                     clip = true
                     alpha = xf(t)
                 }
@@ -206,8 +210,8 @@ fun GroupPopoverHost(vm: AppVm) {
                 ) {
                     // 图标 + 名称贴着当前矩形的左边走，和原卡片对齐
                     val hx = Modifier.graphicsLayer {
-                        val r = mixRect(src, target, prog.value)
-                        translationX = (r.left - target.left) - (if (fromRight) r.right - target.right else r.left - target.left)
+                        val r = mixRect(src, tgt(), prog.value)
+                        translationX = (r.left - tgt().left) - (if (fromRight) r.right - tgt().right else r.left - tgt().left)
                     }
                     Row(hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     // 头部和原卡片用完全相同的尺寸、字号、内边距与高度，收回时文字图标落在原位，不会跳
@@ -229,8 +233,8 @@ fun GroupPopoverHost(vm: AppVm) {
                     // 延迟胶囊贴着当前矩形的右边走；小卡片没有它，所以随展开淡入
                     Box(Modifier.graphicsLayer {
                         val t = prog.value
-                        val r = mixRect(src, target, t)
-                        translationX = (r.right - target.right) - (if (fromRight) r.right - target.right else r.left - target.left)
+                        val r = mixRect(src, tgt(), t)
+                        translationX = (r.right - tgt().right) - (if (fromRight) r.right - tgt().right else r.left - tgt().left)
                         alpha = if (narrow) ((t - 0.25f) / 0.5f).coerceIn(0f, 1f) else 1f
                     }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
