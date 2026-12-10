@@ -21,7 +21,7 @@ data class ExitInfo(val name: String, val badge: String, val badgeKey: String?, 
 
 /**
  * 全局 ViewModel：各页面的状态都在这里（切换标签页不丢，速率历史跨页面保留）。
- * 逻辑逐个移植自 webroot/js/views/*.js。
+ * 逻辑逐个移植自 webroot/js/views 下的各个 js。
  */
 class AppVm(app: Application) : AndroidViewModel(app) {
 
