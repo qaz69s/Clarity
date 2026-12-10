@@ -68,6 +68,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             statusError = null
             if (powerBusy == null) applyStatus(s)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             statusError = "无法执行模块脚本：" + err(e)
         }
     }
@@ -128,6 +129,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch { Api.memory()?.let { if (running) memBytes = it } }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (++trFail >= 2 && running) exitError = "无法连接控制器：" + err(e)
         } finally {
             trBusy = false
@@ -154,6 +156,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     if (s.running) { say("已启动"); loadExit() } else say(s.lastError.ifBlank { "启动失败，见日志" })
                 } else say(if (s.running) "停止失败，见日志" else "已停止")
             } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                 powerBusy = null
                 say("操作失败：" + err(e))
                 refreshStatus(true)
@@ -210,6 +213,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 applyExit(cfg, px, pv)
                 exitError = null
             } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                 if (exit == null) exitError = err(e).ifBlank { "控制器不可用" }
             } finally {
                 exitLoading = false
@@ -316,6 +320,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             }
             applyProxies(px, cfg, pv)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val s = try { Root.status() } catch (_: Exception) { null }
             if (s != null && !s.running) { pxStopped = true; if (!pxLoaded) pxError = "内核未运行" }
             else if (pxLoaded) say("节点刷新失败：" + err(e))
@@ -387,6 +392,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 loadProxies()
                 if (running) loadExit()
             } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                 pendingNode = ""
                 P[g]?.let { P = P + (g to it.copy(now = prev)) }
                 say("切换失败：" + err(e))
@@ -465,6 +471,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             connsMsg = null
             connsLoaded = true
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val s = try { Root.status() } catch (_: Exception) { null }
             if (s != null && !s.running) { connsStopped = true; conns = emptyList() }
             else connsMsg = "无法读取连接：" + err(e)
@@ -496,6 +503,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             if (modeBusy.isEmpty() && d != null) modePage = d
             modeLoadError = null
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (modePage == null) modeLoadError = "加载失败：" + err(e)
         }
     }
@@ -522,6 +530,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     }
                     if (d != null) settingsMap = settingsMap + d.settings
                 } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                     if (my == modeSeq) modeBusy = ""
                     say("操作失败：" + err(e))
                 }
@@ -592,6 +601,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 modePage?.let { modePage = it.copy(appsCount = sel.size) }
                 if (modeRunning) modeSave(emptyMap(), "reload") else say("名单已保存（${sel.size} 个应用）")
             } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                 appsSaving = false
                 say("保存失败：" + err(e))
             }
@@ -616,6 +626,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             try { smart = Root.smartStatus(true, true) } catch (_: Exception) { }
             smartDetecting = false
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (!settingsLoaded) smartError = "加载失败：" + err(e)
         }
     }
@@ -626,6 +637,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         modePage?.let { modePage = it.copy(settings = it.settings + kv) }
         true
     } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         say("设置未保存：" + err(e)); false
     }
 
@@ -717,6 +729,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             subsMsg = null
             readProviderUrls(providers!!.filter { it.vehicleType == "HTTP" }.map { it.name })
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             subsMsg = "无法读取订阅：" + err(e)
         }
     }
@@ -827,6 +840,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             while (engineLines.size > 400) engineLines.removeFirst()
             engineLog = if (engineLines.isEmpty()) (if (running) "（这段时间内核没有输出日志）" else "内核未运行") else engineLines.joinToString("\n")
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (engineLines.isEmpty()) engineLog = "无法连接控制器：" + err(e)
         } finally { engineBusy = false }
     }
@@ -901,6 +915,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     else -> cfgError = "保存失败：" + (r.str("message") ?: r.str("error") ?: "")
                 }
             } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                 cfgError = "保存出错：" + err(e)
             } finally { cfgSaving = false }
         }
