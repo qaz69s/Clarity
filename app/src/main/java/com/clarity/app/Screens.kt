@@ -386,11 +386,10 @@ private fun GroupRow(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (R
     var rect by remember { mutableStateOf(Rect.Zero) }
     val src = remember { MutableInteractionSource() }
     // 浮层打开时原卡片让位（面板就是它「长大」后的样子）
-    val hidden = PxPop.group == g
     Row(
         modifier.fillMaxWidth()
             .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; if (PxPop.group == g) PxPop.origin = b }
-            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .graphicsLayer { alpha = PxPop.cardAlpha(g) }
             .pressScale(src, 0.97f)
             .clip(segmentShape(true, true)).background(Card)
             .heightIn(min = 62.dp)
@@ -407,7 +406,7 @@ private fun GroupRow(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (R
         SpacerW(8.dp)
         DelayPill(vm.delayOf(g))
         SpacerW(6.dp)
-        Icon(Glyph.Chevron, "展开", Modifier.size(18.dp), tint = Gray)
+        Icon(Glyph.Chevron, "展开", Modifier.size(18.dp).graphicsLayer { rotationZ = 90f }, tint = Gray)
     }
 }
 
@@ -439,6 +438,8 @@ internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: 
     ) {
         Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
         SpacerH(4.dp)
+        // 类型 / 延迟固定在卡片底部，同一行的卡片无论名称几行都对齐
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (p?.isGroup == true) (p?.type ?: "") else ptype(p?.type), Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
             if (pending) CircularProgressIndicator(Modifier.size(12.dp), color = Orange, strokeWidth = 1.5.dp)

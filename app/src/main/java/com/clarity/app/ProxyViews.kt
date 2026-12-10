@@ -76,11 +76,10 @@ object PxView {
 internal fun GroupTile(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (Rect) -> Unit) {
     var rect by remember { mutableStateOf(Rect.Zero) }
     val src = remember { MutableInteractionSource() }
-    val hidden = PxPop.group == g
     Row(
         modifier
             .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; if (PxPop.group == g) PxPop.origin = b }
-            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .graphicsLayer { alpha = PxPop.cardAlpha(g) }
             .pressScale(src, 0.96f)
             .clip(RoundedCornerShape(Dim.CardRadius)).background(Card)
             .heightIn(min = 66.dp)

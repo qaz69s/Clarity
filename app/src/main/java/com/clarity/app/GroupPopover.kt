@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,12 +83,20 @@ object PxPop {
     var query by mutableStateOf("")
         private set
 
+    /** 展开进度（0 = 原卡片，1 = 面板）；原卡片也读它来做交叉淡化 */
+    val prog = Animatable(0f)
+
+    /** 原卡片的透明度：只在两端很短的一段和面板交叉淡化，其余时间让位 */
+    fun cardAlpha(g: String): Float = if (group != g) 1f else 1f - (prog.value / XF).coerceIn(0f, 1f)
+
     fun open(g: String, from: Rect, q: String) {
         origin = from; query = q; group = g; visible = true
     }
     fun close() { visible = false }
     internal fun done() { if (!visible) group = null }
 }
+
+internal const val XF = 0.16f
 
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun mixRect(a: Rect, b: Rect, t: Float) =
@@ -98,7 +107,7 @@ fun GroupPopoverHost(vm: AppVm) {
     val g = PxPop.group ?: return
     val visible = PxPop.visible
     val opening = visible
-    val prog = remember(g) { Animatable(0f) }
+    val prog = PxPop.prog
     var contentH by remember(g) { mutableStateOf(0f) }
     LaunchedEffect(g, visible) {
         if (visible) {
@@ -143,6 +152,8 @@ fun GroupPopoverHost(vm: AppVm) {
         val r1 = with(d) { 26.dp.toPx() }
         val dark = ThemeState.dark
 
+        // 面板本身在两端很短的一段里和原卡片交叉淡化：收回到底时看到的就是原卡片，不再“换一下”
+        fun xf(t: Float) = (t / XF).coerceIn(0f, 1f)
         // 压暗背景，点按关闭
         Box(
             Modifier.fillMaxSize()
@@ -152,7 +163,7 @@ fun GroupPopoverHost(vm: AppVm) {
         )
         // 面板底：从卡片矩形插值到目标矩形，圆角同步放大，带一层柔和投影
         Box(
-            Modifier.fillMaxSize().drawBehind {
+            Modifier.fillMaxSize().graphicsLayer { alpha = xf(prog.value) }.drawBehind {
                 val t = prog.value
                 val r = mixRect(src, target, t)
                 val cr = CornerRadius(mix(r0, r1, t.coerceIn(0f, 1f)))
@@ -179,6 +190,7 @@ fun GroupPopoverHost(vm: AppVm) {
                     translationY = r.top - target.top
                     shape = PartShape(r.width, r.height, mix(r0, r1, t.coerceIn(0f, 1f)))
                     clip = true
+                    alpha = xf(t)
                 }
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
@@ -210,7 +222,16 @@ fun GroupPopoverHost(vm: AppVm) {
                         val r = mixRect(src, target, t)
                         translationX = (r.right - target.right) - (if (fromRight) r.right - target.right else r.left - target.left)
                         alpha = if (narrow) ((t - 0.25f) / 0.5f).coerceIn(0f, 1f) else 1f
-                    }) { DelayPill(vm.delayOf(g)) }
+                    }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DelayPill(vm.delayOf(g))
+                            // 列表样式：箭头朝下（展开），打开后转成朝上（收起）
+                            if (!narrow) {
+                                SpacerW(6.dp)
+                                Icon(Glyph.Chevron, "收起", Modifier.size(18.dp).graphicsLayer { rotationZ = 90f + 180f * prog.value.coerceIn(0f, 1f) }, tint = Gray)
+                            }
+                        }
+                    }
                 }
                 if (members.isEmpty()) {
                     Text(
