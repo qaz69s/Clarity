@@ -7,6 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -161,10 +163,15 @@ fun GroupPopoverHost(vm: AppVm) {
         // 面板本身在两端很短的一段里和原卡片交叉淡化：收回到底时看到的就是原卡片，不再“换一下”
         fun xf(t: Float) = (t / XF).coerceIn(0f, 1f)
         // 压暗背景，点按关闭
+        // 宿主在 statusBarsPadding 里面：往上多画一截，把状态栏也一起压暗（否则顶部一条是亮的）
+        val sbPx = WindowInsets.statusBars.getTop(d).toFloat()
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }
-                .background(Color.Black.copy(alpha = if (dark) 0.5f else 0.26f))
+                .drawBehind {
+                    val up = maxOf(sbPx, hostOff.y)
+                    drawRect(Color.Black.copy(alpha = if (dark) 0.5f else 0.26f), Offset(0f, -up), Size(size.width, size.height + up))
+                }
                 .pointerInput(Unit) { detectTapGestures { PxPop.close() } },
         )
         // 面板底：从卡片矩形插值到目标矩形，圆角同步放大，带一层柔和投影
@@ -222,7 +229,8 @@ fun GroupPopoverHost(vm: AppVm) {
                         if (IconStyle.show) { GroupIcon(g, p?.icon, 38.dp); SpacerW(10.dp) }
                         Column(Modifier.weight(1f)) {
                             Text(g, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(p?.now ?: p?.type ?: "", color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // 延迟数字随右上角胶囊淡入而淡出，避免展开后重复显示
+                            TileSub(p?.now ?: p?.type ?: "", vm.delayOf(g)) { 1f - ((prog.value - 0.25f) / 0.5f).coerceIn(0f, 1f) }
                         }
                     } else {
                         if (IconStyle.show) { GroupIcon(g, p?.icon, Dim.Badge); SpacerW(12.dp) }

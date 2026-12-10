@@ -90,7 +90,23 @@ internal fun GroupTile(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: 
         if (IconStyle.show) { GroupIcon(g, p.icon, 38.dp); SpacerW(10.dp) }
         Column(Modifier.weight(1f)) {
             Text(g, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p.now ?: p.type, color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TileSub(p.now ?: p.type, vm.delayOf(g))
+        }
+    }
+}
+
+/** 小卡片第二行：当前节点 + 右侧延迟数字（与节点卡同样的配色）；浮层头部用同一个，收回时逐像素对齐 */
+@Composable
+internal fun TileSub(now: String, ms: Int?, numAlpha: () -> Float = { 1f }) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(now, Modifier.weight(1f), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (ms != null) {
+            SpacerW(6.dp)
+            Text(
+                if (ms == -1) "直连" else if (ms <= 0) "超时" else ms.toString(),
+                Modifier.graphicsLayer { alpha = numAlpha() },
+                color = delayColor(ms), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
         }
     }
 }
