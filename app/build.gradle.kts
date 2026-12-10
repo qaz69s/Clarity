@@ -12,7 +12,8 @@ val moduleId: String = moduleProp.getProperty("id")
 val moduleVersion: String = moduleProp.getProperty("version")
 val moduleVersionCode: Int = moduleProp.getProperty("versionCode").trim().toInt()
 // 7 = 原生 Jetpack Compose 界面（替换 WebView）
-val appUiRev: Int = 7
+// 8 = 移植 web 全部动效（motion.css / app.js Motion 档位 + 掉帧降级）
+val appUiRev: Int = 8
 
 // 用固定目录（AGP 9 不允许往 SourceSet 里加 Provider）
 val genAssets: File = layout.buildDirectory.dir("generated/clarityAssets").get().asFile

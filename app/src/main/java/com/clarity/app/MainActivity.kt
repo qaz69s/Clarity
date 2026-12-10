@@ -12,10 +12,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -78,8 +93,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Prefs.init(applicationContext)
         ThemeState.load()
+        Motion.observeSystem(this)
         applyBars(ThemeState.dark)
         setContent { ClarityRoot(this) }
+        FrameGuard.attach(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Motion.readSystem(this)
+    }
+
+    override fun onDestroy() {
+        FrameGuard.detach(this)
+        Motion.stopObserving(this)
+        super.onDestroy()
     }
 
     fun applyBars(dark: Boolean) {
@@ -115,6 +143,7 @@ private sealed interface Boot {
     data object Ready : Boot
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ClarityRoot(act: MainActivity) {
     ThemeState.systemDark = isSystemInDarkTheme()
@@ -151,7 +180,7 @@ private fun ClarityRoot(act: MainActivity) {
     val scheme = if (dark) darkColorScheme(primary = Orange, background = Cream, surface = Card, onSurface = Ink)
     else lightColorScheme(primary = Orange, background = Cream, surface = Card, onSurface = Ink)
 
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = scheme, motionScheme = ClarityMotionScheme) {
         Box(Modifier.fillMaxSize().background(Cream)) {
             fun doAction(a: String) {
                 when (a) {
@@ -247,16 +276,21 @@ private fun InstallScreen(log: List<String>, ok: Boolean?, onReboot: () -> Unit,
     }
 }
 
+/** 当前页面：标签页或设置下的子页面。order 与 web 路由表顺序相同，决定切页方向 */
+private data class Route(val tab: Tab, val sub: Sub?) {
+    val order: Int get() = sub?.let { Tab.entries.size + it.ordinal } ?: tab.ordinal
+}
+
 @Composable
 private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val stack = remember { mutableStateListOf<Sub>() }
     var focusApps by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
 
+    // 原来是系统 Toast；改为 App 内的 toast（web 的 toastIn / toastOut 动效）
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
-            Toast.makeText(ctx, it, if (it.length > 24) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            ToastBus.show(it)
             vm.toast = null
         }
     }
@@ -266,27 +300,59 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
     BackHandler(enabled = stack.isNotEmpty()) { back() }
     BackHandler(enabled = stack.isEmpty() && tab != Tab.Home) { tab = Tab.Home }
 
+    val px12 = with(LocalDensity.current) { 12.dp.roundToPx() }
+    val navPx = with(LocalDensity.current) { 24.dp.roundToPx() }
     Box(Modifier.fillMaxSize().background(Cream).statusBarsPadding()) {
         // 与 Honk Box 相同：子页面整页替换标签页，底栏只在标签页显示
-        val sub = stack.lastOrNull()
-        when (sub) {
-            Sub.Mode -> ModeScreen(vm, focusApps) { back() }
-            Sub.Smart -> SmartScreen(vm) { back() }
-            Sub.More -> MoreScreen(vm, openSub = { open(it) }, openUrl = { act.openUrl(it) }) { back() }
-            Sub.Log -> LogsScreen(vm) { back() }
-            Sub.Editor -> EditorScreen(vm) { back() }
-            null -> when (tab) {
-                Tab.Home -> HomeScreen(vm, openLog = { open(Sub.Log) }, openProxies = { tab = Tab.Proxies })
-                Tab.Proxies -> ProxiesScreen(vm)
-                Tab.Conns -> ConnsScreen(vm)
-                Tab.Settings -> SettingsScreen(vm, open = { open(it) }, openModeApps = { focusApps = true; open(Sub.Mode) })
+        val route = Route(tab, stack.lastOrNull())
+        // 切页（.view-enter pageIn）：淡入 + 12dp 横移，方向按路由顺序；旧页 160ms 淡出
+        AnimatedContent(
+            targetState = route,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (!Motion.on) ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                else {
+                    val dir = if (targetState.order >= initialState.order) 1 else -1
+                    ContentTransform(
+                        targetContentEnter = fadeIn(tween(Motion.BASE, easing = Motion.EaseOut)) +
+                            slideInHorizontally(tween(Motion.BASE, easing = Motion.EaseOut)) { dir * px12 },
+                        initialContentExit = fadeOut(tween(Motion.FAST, easing = Motion.EaseIn)),
+                        targetContentZIndex = if (dir > 0) 1f else -1f,
+                        sizeTransform = null,
+                    )
+                }
+            },
+            label = "page",
+        ) { r ->
+            when (r.sub) {
+                Sub.Mode -> ModeScreen(vm, focusApps) { back() }
+                Sub.Smart -> SmartScreen(vm) { back() }
+                Sub.More -> MoreScreen(vm, openSub = { open(it) }, openUrl = { act.openUrl(it) }) { back() }
+                Sub.Log -> LogsScreen(vm) { back() }
+                Sub.Editor -> EditorScreen(vm) { back() }
+                null -> when (r.tab) {
+                    Tab.Home -> HomeScreen(vm, openLog = { open(Sub.Log) }, openProxies = { tab = Tab.Proxies })
+                    Tab.Proxies -> ProxiesScreen(vm)
+                    Tab.Conns -> ConnsScreen(vm)
+                    Tab.Settings -> SettingsScreen(vm, open = { open(it) }, openModeApps = { focusApps = true; open(Sub.Mode) })
+                }
             }
         }
-        if (sub == null) BottomBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
+        // 底栏随子页面滑出 / 滑回
+        AnimatedVisibility(
+            visible = route.sub == null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = if (Motion.on) fadeIn(tween(Motion.BASE, easing = Motion.EaseOut)) + slideInVertically(tween(Motion.BASE, easing = Motion.EaseOut)) { navPx } else EnterTransition.None,
+            exit = if (Motion.on) fadeOut(tween(Motion.FAST, easing = Motion.EaseIn)) + slideOutVertically(tween(Motion.FAST, easing = Motion.EaseIn)) { navPx } else ExitTransition.None,
+        ) {
+            BottomBar(tab, Modifier) { tab = it }
+        }
+        ToastHost(Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = Dim.Page, end = Dim.Page))
     }
 }
 
-/** 黑色浮动胶囊底栏；当前标签是强调色胶囊（Honk Box 同款） */
+/** 黑色浮动胶囊底栏；当前标签是强调色胶囊（Honk Box 同款）。
+ *  胶囊淡入 + 由 .6 弹到 1（.nav button::before：220ms / 320ms spring），图标点按时 bump（navBump 420ms） */
 @Composable
 private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit) {
     Row(
@@ -297,13 +363,36 @@ private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit)
     ) {
         Tab.entries.forEach { t ->
             val on = t == current
+            val fade = animateFloatAsState(if (on) 1f else 0f, Motion.tween(220, Motion.EaseOut), label = "navA")
+            val grow = animateFloatAsState(if (on) 1f else 0f, Motion.tween(320, Motion.EaseSpring), label = "navS")
+            val tint = animateColorAsState(if (on) Color.White else Color(0xFF9A958C), Motion.tween(220), label = "navT")
+            val bump = remember { Animatable(1f) }
+            val wasOn = remember { booleanArrayOf(on) }
+            LaunchedEffect(on) {
+                if (on && !wasOn[0] && Motion.full) {
+                    bump.snapTo(1f)
+                    bump.animateTo(1f, keyframes {
+                        durationMillis = 420
+                        1f at 0 using Motion.EaseOut
+                        0.86f at 147 using Motion.EaseSpring
+                    })
+                }
+                wasOn[0] = on
+            }
+            val src = remember { MutableInteractionSource() }
             Box(
-                Modifier.width(64.dp).height(46.dp).clip(RoundedCornerShape(23.dp))
-                    .background(if (on) Orange else Color.Transparent)
-                    .clickable { onSelect(t) },
+                Modifier.width(64.dp).height(46.dp).pressScale(src, 0.92f).clip(RoundedCornerShape(23.dp))
+                    .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current) { onSelect(t) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(t.icon, t.label, Modifier.size(22.dp), tint = if (on) Color.White else Color(0xFF9A958C))
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = fade.value
+                        val k = 0.6f + 0.4f * grow.value
+                        scaleX = k; scaleY = k
+                    }.clip(RoundedCornerShape(23.dp)).background(Orange),
+                )
+                Icon(t.icon, t.label, Modifier.size(22.dp).graphicsLayer { scaleX = bump.value; scaleY = bump.value }, tint = tint.value)
             }
         }
     }

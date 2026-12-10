@@ -1,5 +1,10 @@
 package com.clarity.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,9 +96,16 @@ internal fun SubCard(p: Provider, exitNode: String?, onClick: () -> Unit) {
         if (info != null && info.total > 0) {
             val used = info.upload + info.download
             val pct = (used.toFloat() / info.total).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Beige)) {
-                Box(Modifier.fillMaxWidth(pct).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (pct > 0.9f) Red else Orange))
-            }
+            // 用量条从 0 长到当前比例（同速率柱 700ms ease-out），只在绘制阶段读进度
+            val prog = remember { Animatable(if (Motion.on) 0f else pct) }
+            LaunchedEffect(pct) { prog.animateTo(pct, Motion.tween(700, Motion.EaseOut)) }
+            val fill = if (pct > 0.9f) Red else Orange
+            Box(
+                Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Beige).drawBehind {
+                    val w = size.width * prog.value
+                    if (w > 0f) drawRoundRect(fill, size = Size(w, size.height), cornerRadius = CornerRadius(size.height / 2, size.height / 2))
+                },
+            )
             SpacerH(8.dp)
             Row {
                 Text("已用 ${gb(used)} / ${gb(info.total)}", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
@@ -137,6 +149,10 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
         value = value.copy(selection = TextRange(idx.coerceAtMost(value.text.length), (idx + len).coerceAtMost(value.text.length)))
     }
     LaunchedEffect(vm.cfgError) { vm.cfgError?.let { jumpTo(it) } }
+    // 保存失败时错误条抖动（.shake），保存成功时按钮上描出对勾（.check draw）
+    var shakeN by remember { mutableIntStateOf(0) }
+    var savedN by remember { mutableIntStateOf(0) }
+    LaunchedEffect(vm.cfgSaving) { if (!vm.cfgSaving && vm.cfgError != null) shakeN++ }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = Dim.Page)) {
         SubHeader("config.yaml", { if (dirty) sheet = "leave" else onBack() }) { StatusPill("保存前校验 · 自动备份") }
@@ -147,9 +163,9 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
         when {
-            vm.cfgError != null -> Text(vm.cfgError!!, Modifier.fillMaxWidth().heightIn(max = 120.dp).clip(RoundedCornerShape(12.dp)).background(RedSoft).verticalScroll(rememberScrollState()).padding(10.dp), color = Red, fontSize = 12.sp)
+            vm.cfgError != null -> Text(vm.cfgError!!, Modifier.shake(shakeN).fillMaxWidth().heightIn(max = 120.dp).clip(RoundedCornerShape(12.dp)).background(RedSoft).verticalScroll(rememberScrollState()).padding(10.dp), color = Red, fontSize = 12.sp)
             loaded != null && value.text.length > MAX_EDIT -> Note("文件大于 500KB，已降级为只读预览。请用文本编辑器修改。", "warn")
-            dirty -> Text("● 未保存", color = Orange, fontSize = 12.sp)
+            dirty -> Text("● 未保存", Modifier.enterRise(0, Motion.FAST, 4.dp), color = Orange, fontSize = 12.sp)
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
         BentoCard(Modifier.fillMaxWidth().weight(1f), padding = 12.dp) {
@@ -174,11 +190,14 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
         Row(Modifier.padding(bottom = Dim.Page), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val canSave = loaded != null && !readOnly
-            PrimaryButton(if (vm.cfgSaving) "正在校验" else "保存并重启", Modifier.weight(1f), enabled = canSave, busy = vm.cfgSaving) {
-                vm.saveConfig(value.text, true) { original = value.text }
+            Box(Modifier.weight(1f)) {
+                PrimaryButton(if (vm.cfgSaving) "正在校验" else "保存并重启", enabled = canSave, busy = vm.cfgSaving) {
+                    vm.saveConfig(value.text, true) { original = value.text; savedN++ }
+                }
+                SuccessCheck(savedN, Color.White, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp))
             }
             GhostButton("仅保存", Modifier.weight(1f), enabled = canSave && !vm.cfgSaving) {
-                vm.saveConfig(value.text, false) { original = value.text }
+                vm.saveConfig(value.text, false) { original = value.text; savedN++ }
             }
         }
     }

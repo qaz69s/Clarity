@@ -3,7 +3,20 @@ package com.clarity.app
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -38,8 +51,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -120,7 +131,6 @@ object ThemeState {
     fun setTheme(v: String) { mode = v; Prefs.set("theme", v) }
     fun setAccentColor(v: String) { accent = v; Prefs.set("accent", v) }
     fun setMotionTier(v: String) { motion = v; Prefs.set("motion", v) }
-    val animDuration get() = when (motion) { "off" -> 0; "lite" -> 140; else -> 260 }
 }
 
 private fun pick(light: Long, dark: Long) = Color(if (ThemeState.dark) dark else light)
@@ -235,12 +245,22 @@ fun SubHeader(title: String, onBack: () -> Unit, action: (@Composable () -> Unit
 }
 
 @Composable
-fun BentoCard(modifier: Modifier = Modifier, color: Color = Card, onClick: (() -> Unit)? = null, padding: Dp = Dim.CardPad, content: @Composable ColumnScope.() -> Unit) {
+fun BentoCard(
+    modifier: Modifier = Modifier,
+    color: Color = Card,
+    onClick: (() -> Unit)? = null,
+    padding: Dp = Dim.CardPad,
+    colorState: State<Color>? = null,
+    pressScale: Float = 0.98f,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val src = remember { MutableInteractionSource() }
     Column(
         modifier
+            .then(if (onClick != null) Modifier.pressScale(src, pressScale) else Modifier)
             .clip(RoundedCornerShape(Dim.CardRadius))
-            .background(color)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (colorState != null) Modifier.drawBehind { drawRect(colorState.value) } else Modifier.background(color))
+            .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = LocalIndication.current, onClick = onClick) else Modifier)
             .padding(padding),
         content = content,
     )
@@ -255,15 +275,17 @@ fun SectionTitle(text: String, link: String? = null, onLink: (() -> Unit)? = nul
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), color = Gray, fontSize = Type.Section, fontWeight = FontWeight.SemiBold)
         if (link != null && onLink != null) {
-            Text(link, Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLink).padding(horizontal = 6.dp, vertical = 2.dp), color = Orange, fontSize = Type.Section, fontWeight = FontWeight.Bold)
+            Text(link, Modifier.pressable(RoundedCornerShape(8.dp), Color.Transparent, 0.94f, onClick = onLink).padding(horizontal = 6.dp, vertical = 2.dp), color = Orange, fontSize = Type.Section, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-fun RoundButton(icon: ImageVector, bg: Color, tint: Color, size: Dp = Dim.IconButton, busy: Boolean = false, desc: String? = null, onClick: () -> Unit) {
-    Box(Modifier.size(size).clip(CircleShape).background(bg).clickable(enabled = !busy, onClick = onClick), contentAlignment = Alignment.Center) {
-        if (busy) CircularProgressIndicator(Modifier.size(size * 0.45f), color = tint, strokeWidth = 2.dp)
+fun RoundButton(icon: ImageVector, bg: Color, tint: Color, size: Dp = Dim.IconButton, busy: Boolean = false, desc: String? = null, pulse: Boolean = false, onClick: () -> Unit) {
+    // .ib:active scale(.92)；底色（搜索开关等）平滑过渡；pulse=忙时图标呼吸（测速 boltPulse），关闭动画时退回转圈
+    Box(Modifier.size(size).pressable(CircleShape, bg, 0.92f, enabled = !busy, animateColor = true, onClick = onClick), contentAlignment = Alignment.Center) {
+        if (busy && pulse && Motion.on) PulsingIcon(icon, tint, Modifier.size(size * 0.48f))
+        else if (busy) CircularProgressIndicator(Modifier.size(size * 0.45f), color = tint, strokeWidth = 2.dp)
         else Icon(icon, desc, Modifier.size(size * 0.48f), tint = tint)
     }
 }
@@ -280,9 +302,8 @@ fun PrimaryButton(
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.fillMaxWidth().height(Dim.ButtonH).clip(RoundedCornerShape(Dim.ButtonH / 2))
-            .background(if (enabled) bg else Gray.copy(alpha = 0.5f))
-            .clickable(enabled = enabled && !busy, onClick = onClick),
+        modifier.fillMaxWidth().height(Dim.ButtonH)
+            .pressable(RoundedCornerShape(Dim.ButtonH / 2), if (enabled) bg else Gray.copy(alpha = 0.5f), 0.97f, enabled = enabled && !busy, animateColor = true, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = fg, strokeWidth = 2.dp)
@@ -302,8 +323,8 @@ fun DangerButton(text: String, modifier: Modifier = Modifier, enabled: Boolean =
 @Composable
 fun Pill(text: String, primary: Boolean = false, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (primary) Orange else Card)
-            .clickable(enabled = enabled && !busy, onClick = onClick).padding(horizontal = 14.dp),
+        Modifier.height(34.dp).pressable(RoundedCornerShape(17.dp), if (primary) Orange else Card, 0.97f, enabled = enabled && !busy, onClick = onClick)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (busy) {
@@ -333,19 +354,36 @@ fun segmentShape(first: Boolean, last: Boolean) = RoundedCornerShape(
     bottomEnd = if (last) Dim.CardRadius else 0.dp,
 )
 
-/** 等宽分段：选中黑底，其余米色 */
+/** 等宽分段：选中黑底，其余米色。黑底是一个滑块，在选项间滑动（.seg.glide .seg-ind：360ms spring） */
 @Composable
 fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (on) Solid else Beige)
-                    .clickable(enabled = enabled) { if (!on) onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, color = if (on) OnSolid else if (enabled) Muted else Gray, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+    val gap = 8.dp
+    val shape = RoundedCornerShape(12.dp)
+    val pos = animateFloatAsState(selected.coerceAtLeast(0).toFloat(), Motion.tween(360, Motion.EaseSpring), label = "segPos")
+    val vis = animateFloatAsState(if (selected in options.indices) 1f else 0f, Motion.tween(200), label = "segVis")
+    BoxWithConstraints(Modifier.fillMaxWidth().height(38.dp)) {
+        val n = options.size.coerceAtLeast(1)
+        val itemW = (maxWidth - gap * (n - 1)) / n
+        // 底层：米色按钮（负责点按）
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            options.forEachIndexed { i, _ ->
+                Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(Beige).clickable(enabled = enabled) { if (i != selected) onSelect(i) })
+            }
+        }
+        // 中层：滑块，只改 translationX
+        Box(
+            Modifier.width(itemW).fillMaxHeight()
+                .graphicsLayer { translationX = pos.value * (itemW + gap).toPx(); alpha = vis.value }
+                .clip(shape).background(Solid),
+        )
+        // 顶层：文字（颜色 220ms 过渡）
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            options.forEachIndexed { i, label ->
+                val on = i == selected
+                val col = animateColorAsState(if (on) OnSolid else if (enabled) Muted else Gray, Motion.tween(220), label = "segText")
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Text(label, color = col.value, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                }
             }
         }
     }
@@ -363,20 +401,29 @@ fun Tag(text: String, bg: Color = Beige, fg: Color = Muted) {
     )
 }
 
+/** 开关（.switch：knob 320ms spring 平移，底色 240ms 过渡，按下 scale .9） */
 @Composable
-fun OrangeSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Switch(
-    checked = checked,
-    onCheckedChange = onChange,
-    enabled = enabled,
-    colors = SwitchDefaults.colors(
-        checkedThumbColor = Color.White,
-        checkedTrackColor = Orange,
-        checkedBorderColor = Orange,
-        uncheckedThumbColor = Color.White,
-        uncheckedTrackColor = if (ThemeState.dark) Color(0xFF4A453D) else Color(0xFFDDD7CE),
-        uncheckedBorderColor = if (ThemeState.dark) Color(0xFF4A453D) else Color(0xFFDDD7CE),
-    ),
-)
+fun OrangeSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val knob = animateFloatAsState(if (checked) 1f else 0f, Motion.tween(320, Motion.EaseSpring), label = "knob")
+    val off = if (ThemeState.dark) Color(0xFF4A453D) else Color(0xFFDDD7CE)
+    val track = animateColorAsState(if (checked) Orange else off, Motion.tween(240), label = "track")
+    val src = remember { MutableInteractionSource() }
+    Box(
+        Modifier.pressScale(src, 0.9f).size(46.dp, 28.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+            .clip(RoundedCornerShape(14.dp))
+            .drawBehind { drawRect(track.value) }
+            .toggleable(value = checked, interactionSource = src, indication = null, enabled = enabled, role = Role.Switch) { onChange(it) }
+            .padding(3.dp),
+    ) {
+        Box(
+            Modifier.size(22.dp)
+                .graphicsLayer { translationX = knob.value * 18.dp.toPx() }
+                .shadow(1.5.dp, CircleShape)
+                .background(Color.White, CircleShape),
+        )
+    }
+}
 
 @Composable
 fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
@@ -391,7 +438,8 @@ fun RadioDot(on: Boolean) {
             .then(if (on) Modifier.background(Orange) else Modifier.border(2.dp, if (ThemeState.dark) Color(0xFF4A453D) else Color(0xFFDCD5CA), CircleShape)),
         contentAlignment = Alignment.Center,
     ) {
-        if (on) Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
+        val k = animateFloatAsState(if (on) 1f else 0f, Motion.tween(220, Motion.EaseSpring), label = "radio")
+        Box(Modifier.size(7.dp).graphicsLayer { scaleX = k.value; scaleY = k.value; alpha = if (k.value > 0.01f) 1f else 0f }.clip(CircleShape).background(Color.White))
     }
 }
 
@@ -476,7 +524,8 @@ fun Note(text: String, kind: String = "info", modifier: Modifier = Modifier) {
 
 @Composable
 fun EmptyCard(text: String) {
-    BentoCard(Modifier.fillMaxWidth()) { Text(text, color = Gray, fontSize = Type.Body) }
+    // 「正在读取…」类占位做骨架闪烁（.skeleton shimmer）
+    BentoCard(Modifier.fillMaxWidth()) { Text(text, Modifier.shimmer(text.endsWith("…")), color = Gray, fontSize = Type.Body) }
 }
 
 /** 搜索框（Honk Box AppsScreen 同款） */
@@ -526,15 +575,14 @@ fun SpeedBars(values: List<Double>, modifier: Modifier, bars: Int = 14) {
         val v = data.getOrNull(i - (bars - data.size))
         if (v == null) 0.08f else maxOf(0.08f, (v / max).toFloat())
     }
-    val animated = fracs.mapIndexed { i, f ->
-        animateFloatAsState(f, tween(if (ThemeState.motion == "off") 0 else 420), label = "bar$i").value
-    }
+    // .bars i：transform 700ms ease-out；动画值只在绘制阶段读取
+    val animated = fracs.mapIndexed { i, f -> animateFloatAsState(f, Motion.tween(700, Motion.EaseOut), label = "bar$i") }
     val color = Blue
     Canvas(modifier) {
         val gap = 4.dp.toPx()
         val w = (size.width - gap * (bars - 1)) / bars
         for (i in 0 until bars) {
-            val h = size.height * animated[i]
+            val h = size.height * animated[i].value
             drawRoundRect(
                 color = if (fracs[i] <= 0.08f) color.copy(alpha = 0.22f) else color,
                 topLeft = Offset(i * (w + gap), size.height - h),
@@ -648,7 +696,7 @@ fun DelayPill(ms: Int?) {
     val warn = ms != null && ms in 150..399
     Text(
         delayText(ms),
-        Modifier.clip(RoundedCornerShape(10.dp)).background(if (good) GreenSoft else if (warn) AmberSoft else if (ms == null) Beige else RedSoft)
+        Modifier.freshOnChange(ms).clip(RoundedCornerShape(10.dp)).background(if (good) GreenSoft else if (warn) AmberSoft else if (ms == null) Beige else RedSoft)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         color = delayColor(ms),
         fontWeight = FontWeight.Bold,
@@ -760,7 +808,7 @@ fun Sheet(title: String, desc: String? = null, onDismiss: () -> Unit, scroll: Bo
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Cream) {
         Column(
-            Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
+            Modifier.fillMaxWidth().enterRise().imePadding().navigationBarsPadding()
                 .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = Dim.Page).padding(bottom = 16.dp),
         ) {
@@ -875,10 +923,11 @@ fun KvRow(k: String, v: String) {
 @Composable
 fun CheckDot(on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (on) Orange else Beige).clickable(onClick = onClick),
+        Modifier.size(24.dp).pressable(RoundedCornerShape(7.dp), if (on) Orange else Beige, 0.9f, animateColor = true, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (on) Icon(Glyph.Check, null, Modifier.size(16.dp), tint = androidx.compose.ui.graphics.Color.White)
+        val k = animateFloatAsState(if (on) 1f else 0f, Motion.tween(260, Motion.EaseSpring), label = "check")
+        Icon(Glyph.Check, null, Modifier.size(16.dp).graphicsLayer { scaleX = k.value; scaleY = k.value; alpha = k.value.coerceIn(0f, 1f) }, tint = androidx.compose.ui.graphics.Color.White)
     }
 }
 
@@ -951,7 +1000,7 @@ fun GroupIcon(name: String, url: String?, size: Dp) {
     }
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Beige), contentAlignment = Alignment.Center) {
         val b = bmp
-        if (b != null) Image(b, null, Modifier.size(size * 0.72f), contentScale = ContentScale.Fit)
+        if (b != null) Image(b, null, Modifier.size(size * 0.72f).enterRise(0, 220, 0.dp), contentScale = ContentScale.Fit)
         else Text(
             (name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").take(1).ifEmpty { "?" }).uppercase(),
             color = Muted, fontWeight = FontWeight.Black, fontSize = (size.value * 0.38f).sp,

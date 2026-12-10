@@ -1,5 +1,8 @@
 package com.clarity.app
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
@@ -70,7 +73,7 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
     val s = mp?.settings ?: emptyMap()
     val appsCount = mp?.appsCount ?: 0
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance())) {
+    RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance())) {
         Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Orange, Color.White, desc = "导入订阅配置") { importSheet = true } }
 
         // ---- 订阅（proxy-providers） ----
@@ -107,7 +110,7 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
             }
             NavRow("分应用代理", appm, null, onClick = openModeApps)
         }
-        if (vm.modeBusy.isNotEmpty()) { SpacerH(6.dp); Text(vm.modeBusy, color = Amber, fontSize = Type.Small) }
+        Collapse(vm.modeBusy.isNotEmpty()) { Text(vm.modeBusy, Modifier.padding(top = 6.dp).pulseAlpha(true, 0.5f, 1000), color = Amber, fontSize = Type.Small) }
 
         // ---- 模块 ----
         SectionTitle("模块")
@@ -171,7 +174,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(focusApps, mp != null) { if (focusApps && mp != null) { delay(120); appsReq.bringIntoView() } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
+    RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
         SubHeader("代理模式", onBack) {
             when {
                 vm.modeBusy.isNotEmpty() -> StatusPill(vm.modeBusy, "busy")
@@ -387,7 +390,7 @@ fun SmartScreen(vm: AppVm, onBack: () -> Unit) {
     val S = vm.settingsMap
     val on = S["SMART"] == "on"
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
+    RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
         SubHeader("智能启停", onBack) {
             OrangeSwitch(on, vm.settingsLoaded) { v ->
                 vm.setSettingAsync(mapOf("SMART" to if (v) "on" else "off"), if (v) "智能启停已启用" else "智能启停已关闭，已解除规则暂停")
@@ -443,17 +446,18 @@ fun SmartScreen(vm: AppVm, onBack: () -> Unit) {
 
         // ---- Wi-Fi 名单 ----
         SectionTitle("Wi-Fi 名单", "＋ 添加当前网络") { vm.ssidAddCurrent() }
-        SettingsCard {
+        // 名单增删时卡片高度平滑过渡；正在移除的行淡出脉冲
+        Box(Modifier.fillMaxWidth().animateContentSize(Motion.tween(Motion.BASE))) { SettingsCard {
             vm.ssids.forEachIndexed { i, n ->
                 if (i > 0) InsetDivider()
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 50.dp).alpha(if (vm.removingSsid == n) 0.4f else 1f).padding(start = Dim.RowPadH, end = 6.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 50.dp).pulseAlpha(vm.removingSsid == n, 0.25f, 900, rest = 0.4f).enterRise(0, Motion.BASE, 6.dp).padding(start = Dim.RowPadH, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(n, Modifier.weight(1f, fill = false), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (n == s.ssid) { SpacerW(6.dp); Tag("当前", OrangeSoft, Orange) }
                     Box(Modifier.weight(1f, fill = true))
-                    Box(Modifier.size(36.dp).clip(CircleShape).clickable(enabled = vm.removingSsid == null) { vm.ssidRemove(n) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp).pressable(CircleShape, Color.Transparent, 0.9f, enabled = vm.removingSsid == null) { vm.ssidRemove(n) }, contentAlignment = Alignment.Center) {
                         Icon(Glyph.Close, "移除 $n", Modifier.size(15.dp), tint = Gray)
                     }
                 }
@@ -466,11 +470,11 @@ fun SmartScreen(vm: AppVm, onBack: () -> Unit) {
                 }
                 Text(
                     "添加",
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(Orange).clickable { val v = input.trim(); vm.ssidAdd(v); if (v.isNotEmpty() && v !in vm.ssids) input = "" }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.pressable(RoundedCornerShape(10.dp), Orange, 0.95f) { val v = input.trim(); vm.ssidAdd(v); if (v.isNotEmpty() && v !in vm.ssids) input = "" }.padding(horizontal = 12.dp, vertical = 6.dp),
                     color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 )
             }
-        }
+        } }
 
         // ---- 其他网络 ----
         SectionTitle("其他网络")
@@ -505,7 +509,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
     val S = vm.settingsMap
     val st = vm.status
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
+    RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
         SubHeader("通用设置", onBack)
 
         // ---- 外观 ----
@@ -517,16 +521,21 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
             ThemeState.ACCENTS.forEach { (k, c, label) ->
                 val on = ThemeState.accent == k
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(c)
-                        .then(if (on) Modifier.border(3.dp, Ink, CircleShape) else Modifier)
-                        .clickable { ThemeState.setAccentColor(k) },
+                    Modifier.size(36.dp).pressable(CircleShape, c, 0.9f) { ThemeState.setAccentColor(k) }
+                        .then(if (on) Modifier.border(3.dp, Ink, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center,
-                ) { if (on) Icon(Glyph.Check, label, Modifier.size(16.dp), tint = Color.White) }
+                ) {
+                    val sc = animateFloatAsState(if (on) 1f else 0f, Motion.tween(260, Motion.EaseSpring), label = "accent")
+                    Icon(Glyph.Check, label, Modifier.size(16.dp).graphicsLayer { scaleX = sc.value; scaleY = sc.value; alpha = sc.value.coerceIn(0f, 1f) }, tint = Color.White)
+                }
             }
         }
         SpacerH(10.dp)
         SettingsCard {
-            NavRow("动画效果", "系统开启「减少动画」时自动降级", MOT.firstOrNull { it.first == ThemeState.motion }?.second ?: "标准") { sheet = "motion" }
+            NavRow(
+                "动画效果", "系统关闭动画时随之关闭；持续卡顿时自动降级",
+                if (Motion.systemReduce) "已随系统关闭" else MOT.firstOrNull { it.first == ThemeState.motion }?.second ?: "标准",
+            ) { sheet = "motion" }
         }
 
         // ---- 启动与守护 ----

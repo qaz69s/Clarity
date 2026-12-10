@@ -1,6 +1,21 @@
 package com.clarity.app
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,9 +82,11 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
     val upSec = st.uptime + (if (running && st.at > 0) (now - st.at) / 1000 else 0)
     val overline = weekdayCn() + " · " + if (running) "已运行 " + guardCn(upSec) else "未运行"
 
-    Column(
+    // 内容块交错入场（.view>* riseIn）；未运行时卡片半透明，透明度 280ms 过渡
+    val dim = animateFloatAsState(if (running) 1f else 0.55f, Motion.tween(Motion.BASE), label = "dim")
+    RiseColumn(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance()),
-        verticalArrangement = Arrangement.spacedBy(Dim.Gap),
+        spacing = Dim.Gap,
     ) {
         Header(overline, "Clarity") {
             RoundButton(Glyph.Doc, Card, Ink, desc = "运行日志", onClick = openLog)
@@ -110,27 +127,28 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
                     val dn = if (running) vm.speedDn else null
                     val up = if (running) vm.speedUp else null
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(dn?.first ?: "—", color = Ink, fontSize = Type.Number, fontWeight = FontWeight.Black, maxLines = 1)
+                        Text(dn?.first ?: "—", Modifier.freshOnChange(dn?.first, 0.4f), color = Ink, fontSize = Type.Number, fontWeight = FontWeight.Black, maxLines = 1)
                         Text(" ${dn?.second ?: ""} ↓", color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
                     }
-                    Text("↑ " + (up?.let { it.first + " " + it.second } ?: "—"), color = Gray, fontSize = 12.sp)
+                    val upText = "↑ " + (up?.let { it.first + " " + it.second } ?: "—")
+                    Text(upText, Modifier.freshOnChange(upText, 0.4f), color = Gray, fontSize = 12.sp)
                 }
                 SpeedBars(vm.dnS.toList(), Modifier.width(132.dp).height(48.dp))
             }
         }
 
-        BentoCard(Modifier.fillMaxWidth().alpha(if (running) 1f else 0.55f)) {
+        BentoCard(Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }) {
             Label("出站模式")
             SpacerH(10.dp)
             val modes = listOf("rule", "global", "direct")
             Segmented(listOf("规则", "全局", "直连"), modes.indexOf(vm.runMode), enabled = running) { vm.setRunModeTo(modes[it]) }
         }
 
-        BentoCard(Modifier.fillMaxWidth().alpha(if (running) 1f else 0.55f)) {
+        BentoCard(Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("当前出口")
                 Spacer(Modifier.weight(1f))
-                Text("切换", Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = openProxies).padding(horizontal = 6.dp, vertical = 2.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("切换", Modifier.pressable(RoundedCornerShape(8.dp), Color.Transparent, 0.94f, onClick = openProxies).padding(horizontal = 6.dp, vertical = 2.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             SpacerH(10.dp)
             val ex = vm.exit
@@ -155,7 +173,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
                     else -> {
                         CountryBadge(ex.badge, 40.dp, ex.badgeKey)
                         SpacerW(12.dp)
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).freshOnChange(ex.name)) {
                             Text(ex.name, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(ex.path, color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -173,7 +191,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
 @Composable
 private fun BigNumber(parts: Pair<String, String>) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(parts.first, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        Text(parts.first, Modifier.freshOnChange(parts.first, 0.4f), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
         if (parts.second.isNotEmpty()) {
             Text(" " + parts.second.trim(), color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
         }
@@ -195,16 +213,37 @@ private fun PowerCard(vm: AppVm, modifier: Modifier) {
         else -> Triple("$ml · 未运行", "未连接", "点按连接")
     }
     val active = st.running && busy == null
-    BentoCard(modifier, color = if (active) Orange else Solid, onClick = { vm.togglePower() }, padding = 14.dp) {
-        Text(top, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // 运行态切换：底色 380ms 过渡（.hero2 background-color 380ms）；电源钮按下 .93；
+    // 忙时电源钮透明度脉冲（pwBusy 1s）；运行中外圈呼吸（ring-breathe 2.4s，仅标准档）
+    val bg = animateColorAsState(if (active) Orange else Solid, Motion.tween(380, Motion.EaseOut), label = "powerBg")
+    val iconTint = animateColorAsState(if (active) Orange else Color(0xFF1F1D1A), Motion.tween(380, Motion.EaseOut), label = "powerIcon")
+    BentoCard(modifier, onClick = { vm.togglePower() }, padding = 14.dp, colorState = bg, pressScale = 0.96f) {
+        Text(top, Modifier.freshOnChange(top), color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         SpacerH(10.dp)
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-            if (busy != null) CircularProgressIndicator(Modifier.size(20.dp), color = Orange, strokeWidth = 2.dp)
-            else Icon(Glyph.Power, "启动或停止代理", Modifier.size(22.dp), tint = if (active) Orange else Color(0xFF1F1D1A))
+        Box(Modifier.size(48.dp).then(if (active && Motion.full) Modifier.breatheRing() else Modifier)) {
+            Box(
+                Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape).background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy != null) CircularProgressIndicator(Modifier.size(20.dp), color = Orange, strokeWidth = 2.dp)
+                else Icon(Glyph.Power, "启动或停止代理", Modifier.size(22.dp), tint = iconTint.value)
+            }
         }
         Spacer(Modifier.weight(1f))
-        Text(big, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        Text(big, Modifier.freshOnChange(big), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
         Text(small, color = Color.White.copy(alpha = 0.85f), fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 运行中电源钮外的呼吸光环：透明度 .35↔.9、缩放 1↔1.05（motion.css breathe 2.4s ease-in-out），只在绘制阶段读值 */
+@Composable
+private fun Modifier.breatheRing(): Modifier {
+    val t = rememberInfiniteTransition(label = "breathe")
+    val p = t.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = Motion.EaseInOut), RepeatMode.Reverse), label = "breatheP")
+    return this.drawBehind {
+        val k = 1f + 0.05f * p.value
+        val r = size.minDimension / 2f * k + 3.dp.toPx()
+        drawCircle(Color.White.copy(alpha = 0.35f + 0.55f * p.value), radius = r, style = Stroke(2.dp.toPx()))
     }
 }
 
@@ -253,13 +292,15 @@ fun ProxiesScreen(vm: AppVm) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Dim.Page, end = Dim.Page, bottom = navClearance())) {
         item(key = "header") {
             Header(sub, "节点") {
-                RoundButton(Glyph.Zap, Orange, Color.White, busy = vm.testing, desc = "测速") { vm.testAll(false) }
+                RoundButton(Glyph.Zap, Orange, Color.White, busy = vm.testing, desc = "测速", pulse = true) { vm.testAll(false) }
                 RoundButton(Glyph.Search, if (search) Solid else Card, if (search) OnSolid else Ink, desc = "搜索") { search = !search; if (!search) q = "" }
                 RoundButton(Glyph.Filter, Card, Ink, desc = "排序与筛选") { filterSheet = true }
             }
-            if (search) {
-                SearchField(q, "搜索节点") { q = it }
-                SpacerH(Dim.Gap)
+            Collapse(search) {
+                Column {
+                    SearchField(q, "搜索节点") { q = it }
+                    SpacerH(Dim.Gap)
+                }
             }
         }
         val err = vm.pxError
@@ -288,7 +329,7 @@ fun ProxiesScreen(vm: AppVm) {
             val p = vm.P[g] ?: return@forEachIndexed
             val expanded = vm.openGroup == g
             item(key = "g:$g") {
-                GroupRow(vm, g, p, expanded, Modifier.padding(top = if (gi == 0) 0.dp else Dim.Gap)) { vm.toggleGroup(g) }
+                GroupRow(vm, g, p, expanded, listItemMotion(fadeIn = false).padding(top = if (gi == 0) 0.dp else Dim.Gap)) { vm.toggleGroup(g) }
             }
             if (expanded) {
                 val list = vm.members(g, ql)
@@ -296,7 +337,7 @@ fun ProxiesScreen(vm: AppVm) {
                     item(key = "e:$g") {
                         Text(
                             if (ql.isNotEmpty()) "没有匹配的节点" else "没有节点",
-                            Modifier.fillMaxWidth().clip(segmentShape(false, true)).background(Card).padding(Dim.RowPadH),
+                            listItemMotion().fillMaxWidth().clip(segmentShape(false, true)).background(Card).padding(Dim.RowPadH),
                             color = Gray, fontSize = Type.Body,
                         )
                     }
@@ -304,8 +345,9 @@ fun ProxiesScreen(vm: AppVm) {
                 val rows = list.chunked(2)
                 itemsIndexed(rows, key = { i, r -> "n:$g:$i:" + r.joinToString("\u0001") }) { i, r ->
                     val last = i == rows.lastIndex
+                    // 手风琴展开：节点行淡入，下方策略组平滑下移（.ngrid.enter / v1.8.9 acc）
                     Row(
-                        Modifier.fillMaxWidth().clip(segmentShape(false, last)).background(Card)
+                        listItemMotion().fillMaxWidth().clip(segmentShape(false, last)).background(Card)
                             .padding(start = 12.dp, end = 12.dp, top = if (i == 0) 10.dp else 4.dp, bottom = if (last) 12.dp else 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -351,7 +393,10 @@ private fun GroupRow(vm: AppVm, g: String, p: Px, expanded: Boolean, modifier: M
             SpacerW(8.dp)
             DelayPill(vm.delayOf(g))
             SpacerW(6.dp)
-            Icon(Glyph.Chevron, if (expanded) "收起" else "展开", Modifier.size(18.dp).rotate(if (expanded) 90f else 0f), tint = Gray)
+            // .gsec .chev：300ms ease-out 旋转 90°，展开时变强调色
+            val rot = animateFloatAsState(if (expanded) 90f else 0f, Motion.tween(300, Motion.EaseOut), label = "chev")
+            val chevTint = animateColorAsState(if (expanded) Orange else Gray, Motion.tween(200), label = "chevTint")
+            Icon(Glyph.Chevron, if (expanded) "收起" else "展开", Modifier.size(18.dp).graphicsLayer { rotationZ = rot.value }, tint = chevTint.value)
         }
         if (expanded) Box(Modifier.padding(horizontal = Dim.RowPadH)) { Divider() }
     }
@@ -364,12 +409,23 @@ private fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: M
     val on = vm.P[g]?.now == n
     val pending = vm.pendingNode == n
     val dl = vm.delayOf(n, 0, gurl)
+    // .node：按下 .965；选中底色 / 描边 220ms 过渡（绘制阶段读值）；切换中透明度脉冲（nodepend .9s）
+    val bg = animateColorAsState(if (on) OrangeSoft else Beige.copy(alpha = if (ThemeState.dark) 0.7f else 0.55f), Motion.tween(220), label = "nodeBg")
+    val bd = animateColorAsState(if (on) Orange else Orange.copy(alpha = 0f), Motion.tween(220), label = "nodeBd")
+    val src = remember { MutableInteractionSource() }
     Column(
-        modifier.clip(RoundedCornerShape(14.dp))
-            .background(if (on) OrangeSoft else Beige.copy(alpha = if (ThemeState.dark) 0.7f else 0.55f))
-            .then(if (on) Modifier.border(BorderStroke(1.5.dp, Orange), RoundedCornerShape(14.dp)) else Modifier)
-            .clickable { vm.pickNode(g, n) }
-            .alpha(if (pending) 0.6f else 1f)
+        modifier.pressScale(src, 0.965f)
+            .pulseAlpha(pending, 0.55f, 900, rest = 0.6f)
+            .clip(RoundedCornerShape(14.dp))
+            .drawBehind {
+                drawRect(bg.value)
+                val sw = 1.5.dp.toPx()
+                if (bd.value.alpha > 0f) drawRoundRect(
+                    bd.value, topLeft = Offset(sw / 2, sw / 2), size = Size(size.width - sw, size.height - sw),
+                    cornerRadius = CornerRadius(14.dp.toPx() - sw / 2), style = Stroke(sw),
+                )
+            }
+            .clickable(interactionSource = src, indication = LocalIndication.current) { vm.pickNode(g, n) }
             .padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
         Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
@@ -379,6 +435,7 @@ private fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: M
             if (pending) CircularProgressIndicator(Modifier.size(12.dp), color = Orange, strokeWidth = 1.5.dp)
             else Text(
                 when { dl == null -> "—"; dl == -1 -> "直连"; dl <= 0 -> "超时"; else -> dl.toString() },
+                Modifier.freshOnChange(dl),
                 color = delayColor(dl), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             )
         }
@@ -427,10 +484,11 @@ fun ConnsScreen(vm: AppVm) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("all" to "全部", "proxy" to "代理", "direct" to "直连", "reject" to "拦截").forEach { (k, l) ->
                     val on = cat == k
+                    val fg = animateColorAsState(if (on) OnSolid else Muted, Motion.tween(220), label = "chipFg")
                     Text(
                         "$l ${counts[k] ?: 0}",
-                        Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Solid else Card).clickable { cat = k }.padding(horizontal = 14.dp, vertical = 7.dp),
-                        color = if (on) OnSolid else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        Modifier.pressable(RoundedCornerShape(16.dp), if (on) Solid else Card, 0.96f, animateColor = true) { cat = k }.padding(horizontal = 14.dp, vertical = 7.dp),
+                        color = fg.value, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     )
                 }
             }
@@ -447,8 +505,9 @@ fun ConnsScreen(vm: AppVm) {
             item(key = "msg") { EmptyCard(msg) }
             return@LazyColumn
         }
+        // 新连接淡入（.conn.new，仅标准档）、重新排序平滑滑动、断开的连接淡出
         itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
-            ConnRow(vm, c, first = i == 0, last = i == shown.lastIndex) { detail = c }
+            ConnRow(vm, c, first = i == 0, last = i == shown.lastIndex, modifier = listItemMotion(fadeIn = Motion.full)) { detail = c }
         }
         if (sorted.size > MAX_CONNS) item(key = "more") {
             Text("仅显示前 $MAX_CONNS 条，可用搜索缩小范围", Modifier.fillMaxWidth().padding(8.dp), color = Gray, fontSize = Type.Small, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -482,12 +541,13 @@ fun ConnsScreen(vm: AppVm) {
 
 /** 一条连接：主机 · 下载速率，下面是分流标签 + 出口 · 规则 · 进程 */
 @Composable
-private fun ConnRow(vm: AppVm, c: Conn, first: Boolean, last: Boolean, onClick: () -> Unit) {
+private fun ConnRow(vm: AppVm, c: Conn, first: Boolean, last: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val k = c.kind
     val tag = c.chains.lastOrNull() ?: ""
     val exit = c.chains.firstOrNull() ?: ""
     val bits = listOfNotNull(exit.takeIf { it.isNotEmpty() && it != tag }, c.ruleText.takeIf { it.isNotEmpty() }, c.procText.takeIf { it.isNotEmpty() })
-    Column(Modifier.fillMaxWidth().clip(segmentShape(first, last)).background(Card).clickable(onClick = onClick)) {
+    // .conn:active scale(.985)
+    Column(modifier.fillMaxWidth().pressable(segmentShape(first, last), Card, 0.985f, onClick = onClick)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.hostText, Modifier.weight(1f), color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
