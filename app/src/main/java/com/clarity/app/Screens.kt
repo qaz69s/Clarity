@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -205,34 +206,28 @@ private fun BigNumber(parts: Pair<String, String>) {
 private fun PowerCard(vm: AppVm, upSec: Long, modifier: Modifier) {
     val st = vm.status
     val busy = vm.powerBusy
-    val (big, small) = when {
-        busy != null -> busy to "请稍候"
-        st.running -> "已连接" to "运行 " + guardCn(upSec)
-        st.state == "paused_by_smart" -> "智能暂停" to "点按连接"
-        st.state == "disabled" -> "已停用" to "点按连接"
-        else -> "未连接" to "点按连接"
-    }
     val active = st.running && busy == null
     // 运行态切换：底色 380ms 过渡（.hero2 background-color 380ms）；电源钮按下 .93；
     // 忙时电源钮透明度脉冲（pwBusy 1s）；运行中外圈呼吸（ring-breathe 2.4s，仅标准档）
     val bg = animateColorAsState(if (active) Orange else Solid, Motion.tween(380, Motion.EaseOut), label = "powerBg")
     val iconTint = animateColorAsState(if (active) Orange else Color(0xFF1F1D1A), Motion.tween(380, Motion.EaseOut), label = "powerIcon")
     BentoCard(modifier, onClick = { vm.togglePower() }, padding = 14.dp, colorState = bg, pressScale = 0.96f) {
-        // 开关居中，状态和运行时间在下面
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.size(52.dp).align(Alignment.CenterHorizontally).then(if (active && Motion.full) Modifier.breatheRing() else Modifier)) {
-            Box(
-                Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape).background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (busy != null) CircularProgressIndicator(Modifier.size(20.dp), color = Orange, strokeWidth = 2.dp)
-                else Icon(Glyph.Power, "启动或停止代理", Modifier.size(22.dp), tint = iconTint.value)
+        // 只有开关，正居中；运行中时下面一行运行时间（不挤动开关位置）
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.size(60.dp).align(Alignment.Center).then(if (active && Motion.full) Modifier.breatheRing() else Modifier)) {
+                Box(
+                    Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape).background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (busy != null) CircularProgressIndicator(Modifier.size(22.dp), color = Orange, strokeWidth = 2.dp)
+                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(26.dp), tint = iconTint.value)
+                }
             }
+            if (st.running) Text(
+                guardCn(upSec), Modifier.align(Alignment.Center).offset(y = 50.dp).freshOnChange(upSec / 60),
+                color = Color.White.copy(alpha = 0.9f), fontSize = Type.Small, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
         }
-        SpacerH(12.dp)
-        Text(big, Modifier.align(Alignment.CenterHorizontally).freshOnChange(big), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
-        Text(small, Modifier.align(Alignment.CenterHorizontally), color = Color.White.copy(alpha = 0.85f), fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.weight(1f))
     }
 }
 
@@ -437,7 +432,7 @@ internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: 
             .clickable(interactionSource = src, indication = LocalIndication.current) { vm.pickNode(g, n) }
             .padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
-        Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
+        Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
         SpacerH(4.dp)
         // 类型 / 延迟固定在卡片底部，同一行的卡片无论名称几行都对齐
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
