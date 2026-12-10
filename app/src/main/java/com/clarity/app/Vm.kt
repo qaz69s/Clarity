@@ -802,6 +802,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var selfUpdating by mutableStateOf<String?>(null)
     var moduleNeedsReboot by mutableStateOf(false)
     private var releaseAt = 0L
+    /** 检查状态：null 空闲 / "checking" / "latest" 已是最新 / "fail" 检查失败 */
+    var updateCheck by mutableStateOf<String?>(null)
 
     val appUpdate get() = release?.takeIf { it.apkUrl != null && it.appCode > BuildConfig.VERSION_CODE }
     val moduleUpdate get() = release?.takeIf { r ->
@@ -813,8 +815,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         try { moduleActive = withContext(Dispatchers.IO) { ModuleManager.state() } } catch (_: Exception) { }
         moduleNeedsReboot = moduleActive?.pendingReboot == true
-        if (!force && now - releaseAt < 10 * 60_000L && release != null) return@launch
-        try { release = withContext(Dispatchers.IO) { Updater.latest() }; releaseAt = now } catch (_: Exception) { }
+        // 每次进设置都查（30 秒内不重复），点「App 版本」强制查
+        if (!force && now - releaseAt < 30_000L && release != null) return@launch
+        if (updateCheck == "checking") return@launch
+        updateCheck = "checking"
+        updateCheck = try {
+            release = withContext(Dispatchers.IO) { Updater.latest() }
+            releaseAt = now
+            if (appUpdate == null) { if (force) say("已是最新版本"); "latest" } else null
+        } catch (e: Exception) {
+            if (force) say("检查更新失败：" + err(e))
+            "fail"
+        }
     }
 
     fun updateApp() {

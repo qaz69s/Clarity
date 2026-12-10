@@ -572,13 +572,19 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
                 when {
                     vm.selfUpdating == "app" -> "正在更新…"
                     au != null -> "新版本 " + au.tag.removePrefix("clarity-")
+                    vm.updateCheck == "checking" -> "检查中…"
+                    vm.updateCheck == "fail" -> BuildConfig.VERSION_NAME + " · 检查失败"
                     else -> BuildConfig.VERSION_NAME
                 },
                 mono = au == null && vm.selfUpdating != "app",
                 valueColor = if (au != null) Orange else null,
                 busy = vm.selfUpdating == "app",
                 chevron = au != null,
-                onClick = if (au != null && vm.selfUpdating == null) ({ vm.updateApp() }) else null,
+                onClick = when {
+                    vm.selfUpdating != null -> null
+                    au != null -> ({ vm.updateApp() })
+                    else -> ({ vm.checkUpdates(force = true) })
+                },
             )
             InsetDivider()
             val mu = vm.moduleUpdate
