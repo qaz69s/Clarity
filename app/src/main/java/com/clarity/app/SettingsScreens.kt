@@ -665,7 +665,7 @@ fun LogsScreen(vm: AppVm, onBack: () -> Unit) {
         SpacerH(8.dp)
         BentoCard(Modifier.fillMaxWidth().weight(1f).padding(bottom = Dim.Page), padding = 12.dp) {
             Box(Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(rememberScrollState())) {
-                Text(text.ifEmpty { "读取中…" }, color = Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp)
+                Text(text.ifEmpty { if (tab == 0 && vm.logLoaded) "（暂无日志）" else "读取中…" }, color = Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp)
             }
         }
     }

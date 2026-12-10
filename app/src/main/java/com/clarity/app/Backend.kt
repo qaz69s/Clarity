@@ -207,6 +207,26 @@ object Root {
     // ------------------------------------------------------------ logs / diag
 
     suspend fun logTail(since: Long, level: String): LogChunk {
+        // 全部级别：直接用 root 读日志文件末尾（首读最多 48KB），不走 log.sh 整文件解析，避免卡住
+        if (level == "all") runCatching {
+            val find = "f=; for c in $DATA/run/clarity.log $DATA/logs/clarity.log $DATA/clarity.log; do [ -f \"\$c\" ] && f=\$c && break; done; " +
+                "[ -z \"\$f\" ] && f=\$(find $DATA -maxdepth 3 -name clarity.log 2>/dev/null | head -n1); [ -z \"\$f\" ] && exit 3; " +
+                "s=\$(stat -c %s \"\$f\"); echo \"\$s\"; "
+            val r0 = withContext(Dispatchers.IO) { RootShell.runRaw(find + "if [ $since -le 0 ] || [ $since -gt \$s ]; then tail -c 49152 \"\$f\"; else tail -c +${since + 1} \"\$f\" | head -c 262144; fi", 8_000) }
+            if (r0.code == 0) {
+                val txt = String(r0.out, Charsets.UTF_8)
+                val nl = txt.indexOf('\n')
+                val size = txt.substring(0, nl.coerceAtLeast(0)).trim().toLongOrNull()
+                if (size != null) {
+                    var body = txt.substring(nl + 1)
+                    val fresh = since <= 0 || since > size
+                    if (fresh && size > 49152) body = body.substringAfter('\n', "")
+                    val consumed = if (fresh) size else since + body.toByteArray(Charsets.UTF_8).size
+                    val lines = body.split('\n').filter { it.isNotBlank() }
+                    return LogChunk(if (fresh) size else consumed.coerceAtMost(size), lines)
+                }
+            }
+        }
         val o = parseObj(rx(sh("$SCRIPTS/log.sh tail --since $since --level $level --json")).out)
             ?: return LogChunk(since, emptyList())
         return LogChunk(o.optLong("offset", since), o.optJSONArray("lines").strings())

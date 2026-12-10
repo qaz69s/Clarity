@@ -793,8 +793,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var logOffset = 0L
     var logLevel by mutableStateOf("all")
     private var logBusy = false
+    var logLoaded by mutableStateOf(false)
 
-    fun setLevel(l: String) { logLevel = l; logOffset = 0; logLines.clear() }
+    fun setLevel(l: String) { logLevel = l; logOffset = 0; logLines.clear(); logLoaded = false }
 
     suspend fun pullLog() {
         if (logBusy) return
@@ -806,8 +807,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             if (r.offset < logOffset) logLines.clear()
             logOffset = r.offset
             logLines.addAll(r.lines)
+            logLoaded = true
             if (logLines.size > 400) { val keep = logLines.takeLast(400); logLines.clear(); logLines.addAll(keep) }
         } catch (_: Exception) {
+            logLoaded = true
         } finally { logBusy = false }
     }
 

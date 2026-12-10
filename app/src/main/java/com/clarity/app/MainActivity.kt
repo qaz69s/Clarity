@@ -314,9 +314,10 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
                 else {
                     val dir = if (targetState.order >= initialState.order) 1 else -1
                     ContentTransform(
-                        targetContentEnter = fadeIn(tween(Motion.BASE, easing = Motion.EaseOut)) +
-                            slideInHorizontally(tween(Motion.BASE, easing = Motion.EaseOut)) { dir * px12 },
-                        initialContentExit = fadeOut(tween(Motion.FAST, easing = Motion.EaseIn)),
+                        // 旧页先快速淡出，新页稍后再进，两页不重叠（避免上一页的卡片底色在新页上闪）
+                        targetContentEnter = fadeIn(tween(Motion.BASE, delayMillis = 90, easing = Motion.EaseOut)) +
+                            slideInHorizontally(tween(Motion.BASE, delayMillis = 90, easing = Motion.EaseOut)) { dir * px12 },
+                        initialContentExit = fadeOut(tween(90, easing = Motion.EaseIn)),
                         targetContentZIndex = if (dir > 0) 1f else -1f,
                         sizeTransform = null,
                     )
