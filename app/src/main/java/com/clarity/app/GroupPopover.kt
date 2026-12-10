@@ -134,7 +134,7 @@ fun GroupPopoverHost(vm: AppVm) {
         val h = constraints.maxHeight.toFloat()
         val pad = with(d) { Dim.Page.toPx() }
         val rows = ((members.size + 1) / 2).coerceAtLeast(1)
-        val wantH = with(d) { (68.dp + 72.dp * rows + 14.dp).toPx() }
+        val wantH = with(d) { (72.dp + 72.dp * rows + 14.dp).toPx() }
         val bottomLimit = h - navPx + with(d) { 40.dp.toPx() }
         val maxH = minOf(h * 0.72f, bottomLimit - pad).coerceAtLeast(with(d) { 220.dp.toPx() })
         // 以实际排版高度为准（节点名可能两行），首帧用估算值
@@ -148,6 +148,8 @@ fun GroupPopoverHost(vm: AppVm) {
         val tTop = (if (growUp) src.bottom + e - tH else src.top - e).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
         val target = Rect(pad, tTop, w - pad, tTop + tH)
         val narrow = src.width < (w - 2 * pad) * 0.8f
+        // 头部高度 = 原卡片高度：t=0 时头部与原卡片逐像素重合
+        val headH = if (o.height > 0f) with(d) { o.height.toDp() } else 68.dp
         val r0 = with(d) { Dim.CardRadius.toPx() }
         val r1 = with(d) { 26.dp.toPx() }
         val dark = ThemeState.dark
@@ -197,9 +199,9 @@ fun GroupPopoverHost(vm: AppVm) {
             Column(Modifier.fillMaxWidth()) {
                 // 头部：再点一次（原卡片的位置）就收回
                 Row(
-                    Modifier.fillMaxWidth().height(68.dp)
+                    Modifier.fillMaxWidth().height(headH)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { PxPop.close() }
-                        .padding(horizontal = Dim.RowPadH),
+                        .padding(horizontal = if (narrow) 12.dp else Dim.RowPadH),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 图标 + 名称贴着当前矩形的左边走，和原卡片对齐
@@ -208,11 +210,21 @@ fun GroupPopoverHost(vm: AppVm) {
                         translationX = (r.left - target.left) - (if (fromRight) r.right - target.right else r.left - target.left)
                     }
                     Row(hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    GroupIcon(g, p?.icon, Dim.Badge)
-                    SpacerW(12.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text((p?.type ?: "") + " · " + (p?.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // 头部和原卡片用完全相同的尺寸、字号、内边距与高度，收回时文字图标落在原位，不会跳
+                    if (narrow) {
+                        GroupIcon(g, p?.icon, 38.dp)
+                        SpacerW(10.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(g, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(p?.now ?: p?.type ?: "", color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        GroupIcon(g, p?.icon, Dim.Badge)
+                        SpacerW(12.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text((p?.type ?: "") + " · " + (p?.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     }
                     SpacerW(8.dp)
