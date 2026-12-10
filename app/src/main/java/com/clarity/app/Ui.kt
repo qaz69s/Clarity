@@ -958,11 +958,11 @@ object GroupIcons {
         val dir = File(ctx.cacheDir, "icons").apply { mkdirs() }
         val f = File(dir, key(url))
         val failF = File(dir, key(url) + ".fail")
-        failed[url]?.let { if (System.currentTimeMillis() - it < 86_400_000L) return null }
+        failed[url]?.let { if (System.currentTimeMillis() - it < 120_000L) return null }
         return withContext(Dispatchers.IO) {
             slots.withPermit {
                 mem[url]?.let { return@withPermit it }
-                if (failF.exists() && System.currentTimeMillis() - failF.lastModified() < 86_400_000L) { failed[url] = failF.lastModified(); return@withPermit null }
+                if (failF.exists()) failF.delete()
                 var bmp: ImageBitmap? = if (f.exists()) decode(f.readBytes()) else null
                 if (bmp == null) {
                     var bytes: ByteArray? = null
@@ -976,7 +976,7 @@ object GroupIcons {
                     if (bmp != null && bytes != null && !url.startsWith("data:")) try { f.writeBytes(bytes) } catch (_: Exception) { }
                 }
                 if (bmp != null) mem[url] = bmp
-                else { failed[url] = System.currentTimeMillis(); try { failF.writeText("") } catch (_: Exception) { } }
+                else failed[url] = System.currentTimeMillis()
                 bmp
             }
         }

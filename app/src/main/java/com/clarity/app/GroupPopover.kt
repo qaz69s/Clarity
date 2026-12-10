@@ -33,6 +33,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -94,9 +97,13 @@ private fun mixRect(a: Rect, b: Rect, t: Float) =
 fun GroupPopoverHost(vm: AppVm) {
     val g = PxPop.group ?: return
     val visible = PxPop.visible
+    val opening = visible
     val prog = remember(g) { Animatable(0f) }
+    var contentH by remember(g) { mutableStateOf(0f) }
     LaunchedEffect(g, visible) {
         if (visible) {
+            // 先等内容量好真实高度再起动画，避免中途目标变化导致整体跳一下
+            withTimeoutOrNull(120) { snapshotFlow { contentH }.first { it > 0f } }
             // 打开：轻微回弹的弹簧（视频里面板到位时有一点点过冲）
             prog.animateTo(1f, if (Motion.on) spring<Float>(dampingRatio = 0.78f, stiffness = 380f) else snap<Float>())
         } else {
@@ -112,7 +119,6 @@ fun GroupPopoverHost(vm: AppVm) {
     val navPx = with(d) { navClearance().toPx() }
     val p = vm.P[g]
     val members = vm.members(g, PxPop.query.trim().lowercase())
-    var contentH by remember(g) { mutableStateOf(0f) }
 
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { hostOff = it.positionInRoot() }) {
         val w = constraints.maxWidth.toFloat()
@@ -126,8 +132,13 @@ fun GroupPopoverHost(vm: AppVm) {
         val tH = (if (contentH > 0f) contentH else wantH).coerceAtMost(maxH)
         val o = PxPop.origin.translate(-hostOff)
         val src = if (o.width <= 0f) Rect(pad, h / 3f, w - pad, h / 3f + with(d) { 62.dp.toPx() }) else o
-        val tTop = (src.top - with(d) { 6.dp.toPx() }).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
+        // 展开方向跟着卡片所在的角走：左列向右、右列向左；上半部向下、下半部向上
+        val fromRight = src.center.x > w / 2f + 1f
+        val growUp = src.center.y > (pad + bottomLimit) / 2f
+        val e = with(d) { 6.dp.toPx() }
+        val tTop = (if (growUp) src.bottom + e - tH else src.top - e).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
         val target = Rect(pad, tTop, w - pad, tTop + tH)
+        val narrow = src.width < (w - 2 * pad) * 0.8f
         val r0 = with(d) { Dim.CardRadius.toPx() }
         val r1 = with(d) { 26.dp.toPx() }
         val dark = ThemeState.dark
@@ -163,7 +174,8 @@ fun GroupPopoverHost(vm: AppVm) {
                 .graphicsLayer {
                     val t = prog.value
                     val r = mixRect(src, target, t)
-                    translationX = r.left - target.left
+                    // 节点区锚在卡片那一侧，只往外“揭开”，不横向滑动
+                    translationX = if (fromRight) r.right - target.right else r.left - target.left
                     translationY = r.top - target.top
                     shape = PartShape(r.width, r.height, mix(r0, r1, t.coerceIn(0f, 1f)))
                     clip = true
@@ -178,14 +190,27 @@ fun GroupPopoverHost(vm: AppVm) {
                         .padding(horizontal = Dim.RowPadH),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 图标 + 名称贴着当前矩形的左边走，和原卡片对齐
+                    val hx = Modifier.graphicsLayer {
+                        val r = mixRect(src, target, prog.value)
+                        translationX = (r.left - target.left) - (if (fromRight) r.right - target.right else r.left - target.left)
+                    }
+                    Row(hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     GroupIcon(g, p?.icon, Dim.Badge)
                     SpacerW(12.dp)
                     Column(Modifier.weight(1f)) {
                         Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text((p?.type ?: "") + " · " + (p?.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    }
                     SpacerW(8.dp)
-                    DelayPill(vm.delayOf(g))
+                    // 延迟胶囊贴着当前矩形的右边走；小卡片没有它，所以随展开淡入
+                    Box(Modifier.graphicsLayer {
+                        val t = prog.value
+                        val r = mixRect(src, target, t)
+                        translationX = (r.right - target.right) - (if (fromRight) r.right - target.right else r.left - target.left)
+                        alpha = if (narrow) ((t - 0.25f) / 0.5f).coerceIn(0f, 1f) else 1f
+                    }) { DelayPill(vm.delayOf(g)) }
                 }
                 if (members.isEmpty()) {
                     Text(
@@ -212,7 +237,8 @@ fun GroupPopoverHost(vm: AppVm) {
                                         Modifier.weight(1f).fillMaxHeight().graphicsLayer {
                                             val k = ((prog.value - 0.3f - stag) / 0.45f).coerceIn(0f, 1f)
                                             alpha = k
-                                            translationY = (1f - k) * 10.dp.toPx()
+                                            // 只在打开时上浮；收回时原地淡出，文字不跳
+                                            translationY = if (opening) (1f - k) * 10.dp.toPx() else 0f
                                         },
                                     )
                                 }
