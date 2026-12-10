@@ -537,10 +537,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
         }
         SpacerH(10.dp)
         SettingsCard {
-            NavRow(
-                "动画效果", null,
-                if (Motion.systemReduce) "已随系统关闭" else MOT.firstOrNull { it.first == ThemeState.motion }?.second ?: "标准",
-            ) { sheet = "motion" }
+            SwitchRow("动画效果", null, ThemeState.motion != "off", true) { ThemeState.setMotionTier(if (it) "full" else "off") }
         }
 
         // ---- 启动与守护 ----
@@ -611,14 +608,12 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
     }
 
     when (sheet) {
-        "motion" -> PickSheet("动画效果", MOT.map { Triple(it.first, it.second, null) }, ThemeState.motion, onDismiss = { sheet = null }) { ThemeState.setMotionTier(it) }
         "delay" -> NumberSheet("启动延迟", S["BOOT_DELAY"]?.toIntOrNull() ?: 10, 0, 120, "秒", onDismiss = { sheet = null }) { vm.setSettingAsync(mapOf("BOOT_DELAY" to it.toString())) }
         "reboot" -> ConfirmSheet("重启手机", "模块内核已更新，重启后生效。", okText = "立即重启", onDismiss = { sheet = null }) { sheet = null; vm.rebootPhone() }
         "max" -> NumberSheet("重启上限", S["WATCHDOG_MAX_RESTART"]?.toIntOrNull() ?: 3, 1, 10, "次", onDismiss = { sheet = null }) { vm.setSettingAsync(mapOf("WATCHDOG_MAX_RESTART" to it.toString())) }
     }
 }
 
-private val MOT = listOf("full" to "标准", "lite" to "精简", "off" to "关闭")
 
 // ======================= 日志（Honk Box LogsScreen 同款：运行日志 / 内核日志 / 诊断） =======================
 

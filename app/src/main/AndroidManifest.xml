@@ -3,6 +3,10 @@
 
     <!-- 原生界面直连内核控制器 127.0.0.1（明文 HTTP）与下载策略组图标 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 连接页把 uid 换成应用名称（getPackagesForUid / loadLabel 需要能看到所有应用） -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        xmlns:tools="http://schemas.android.com/tools"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <application
         android:allowBackup="false"

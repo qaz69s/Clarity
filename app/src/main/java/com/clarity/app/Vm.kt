@@ -451,6 +451,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var connsMsg by mutableStateOf<String?>(null)
     var connsLoaded by mutableStateOf(false)
     private var prevConn: Map<String, Pair<Long, Long>> = emptyMap()
+    var connAppsVer by mutableStateOf(0)
+    /** 连接的应用名：优先查到的应用名称，其次内核给的进程名 */
+    fun appOf(c: Conn): String { connAppsVer; return ConnApps.of(c) ?: c.procText }
     private var connBusy = false
 
     suspend fun pollConns(force: Boolean = false) {
@@ -469,6 +472,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             prevConn = cur
             connSpeeds = sp
             conns = r.conns
+            // 源端口 → uid → 应用名（内核给的进程名在安卓上多是 app_process64）
+            val ctx = getApplication<Application>()
+            if (withContext(Dispatchers.IO) { try { ConnApps.resolve(ctx, r.conns) } catch (_: Exception) { false } }) connAppsVer++
             connsStopped = false
             connsMsg = null
             connsLoaded = true

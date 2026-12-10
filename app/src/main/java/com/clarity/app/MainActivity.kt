@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
         Motion.observeSystem(this)
         applyBars(ThemeState.dark)
         setContent { ClarityRoot(this) }
-        FrameGuard.attach(this)
     }
 
     override fun onResume() {
@@ -105,7 +104,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        FrameGuard.detach(this)
         Motion.stopObserving(this)
         super.onDestroy()
     }

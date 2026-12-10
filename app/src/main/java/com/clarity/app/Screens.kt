@@ -515,7 +515,7 @@ fun ConnsScreen(vm: AppVm) {
     val ql = q.trim().lowercase()
     val filtered = list.filter { c ->
         (cat == "all" || c.kind == cat) && (ql.isEmpty() ||
-            listOf(c.hostText, c.dstIp, c.srcIp, c.procText, c.processPath, c.ruleText, c.chains.joinToString(" ")).joinToString(" ").lowercase().contains(ql))
+            listOf(c.hostText, c.dstIp, c.srcIp, vm.appOf(c), c.processPath, c.ruleText, c.chains.joinToString(" ")).joinToString(" ").lowercase().contains(ql))
     }
     // 手指在列表上时保持顺序（不在点按下跳动），否则按速率排
     var order by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -582,7 +582,7 @@ fun ConnsScreen(vm: AppVm) {
                     "类型" to listOf(c.type, c.network).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "—" },
                     "规则" to c.ruleText.ifEmpty { "—" },
                     "链路" to c.chains.reversed().joinToString(" › ").ifEmpty { "—" },
-                    "应用" to c.procText.ifEmpty { "—" },
+                    "应用" to vm.appOf(c).ifEmpty { "—" },
                     "流量" to "↑ ${fmtBytes(c.upload)}  ↓ ${fmtBytes(c.download)}",
                     "开始" to (parseIso(c.start)?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date(it)) } ?: "—"),
                 )
@@ -600,7 +600,7 @@ private fun ConnRow(vm: AppVm, c: Conn, first: Boolean, last: Boolean, modifier:
     val k = c.kind
     val tag = c.chains.lastOrNull() ?: ""
     val exit = c.chains.firstOrNull() ?: ""
-    val bits = listOfNotNull(exit.takeIf { it.isNotEmpty() && it != tag }, c.ruleText.takeIf { it.isNotEmpty() }, c.procText.takeIf { it.isNotEmpty() })
+    val bits = listOfNotNull(exit.takeIf { it.isNotEmpty() && it != tag }, c.ruleText.takeIf { it.isNotEmpty() }, vm.appOf(c).takeIf { it.isNotEmpty() })
     // .conn:active scale(.985)
     Column(modifier.fillMaxWidth().pressable(segmentShape(first, last), Card, 0.985f, onClick = onClick)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {

@@ -127,7 +127,7 @@ object ThemeState {
     fun load() {
         mode = Prefs.get("theme") ?: "system"
         accent = Prefs.get("accent") ?: "orange"
-        motion = Prefs.get("motion") ?: "full"
+        motion = if (Prefs.get("motion") == "off") "off" else "full"
     }
 
     fun setTheme(v: String) { mode = v; Prefs.set("theme", v) }

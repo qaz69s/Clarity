@@ -107,7 +107,8 @@ object Motion {
     /** 系统「移除动画」/ 动画时长缩放为 0 */
     var systemReduce by mutableStateOf(false)
 
-    val tier: String get() = if (ThemeState.motion == "off" || systemReduce) "off" else ThemeState.motion
+    // 只有开 / 关：开 = 全部动画（旧的「精简」也当作开），不随系统或掉帧自动关闭
+    val tier: String get() = if (ThemeState.motion == "off") "off" else "full"
     /** 有过渡动画（full / lite） */
     val on: Boolean get() = tier != "off"
     /** 有装饰动画（只有 full） */
@@ -144,67 +145,6 @@ object Motion {
     fun stopObserving(act: Activity) {
         observer?.let { try { act.contentResolver.unregisterContentObserver(it) } catch (_: Exception) { } }
         observer = null
-    }
-}
-
-/**
- * 掉帧守卫（app.js frameGuard 的原生版）：用 FrameMetrics 读每一帧真实耗时（只在真的有帧渲染时回调，空闲不耗电）。
- * 连续 10 帧超过预算（60Hz 为 24ms，同 web；高刷屏按比例收紧，最低 16ms）→ 标准降为精简并提示；
- * 降级后仍连续 20 帧卡顿 → 关闭动画。两帧间隔 >100ms 视为空闲，计数清零；启动后 1.5 秒与首帧不计。
- */
-object FrameGuard {
-    private var thread: HandlerThread? = null
-    private var listener: Window.OnFrameMetricsAvailableListener? = null
-    @Volatile private var bad = 0
-    @Volatile private var lastVsync = 0L
-    @Volatile private var startAt = 0L
-    @Volatile private var limitNs = 24_000_000L
-    @Volatile private var autoLite = false
-    @Volatile private var autoOff = false
-
-    fun attach(act: Activity) {
-        if (listener != null) return
-        val refresh = try { act.window.decorView.display?.refreshRate ?: 60f } catch (_: Exception) { 60f }
-        limitNs = (24_000_000.0 * 60.0 / refresh.coerceAtLeast(30f)).toLong().coerceAtLeast(16_000_000L)
-        startAt = SystemClock.uptimeMillis()
-        bad = 0; lastVsync = 0L
-        val t = HandlerThread("clarity-frameguard").also { it.start() }
-        val main = Handler(Looper.getMainLooper())
-        val l = Window.OnFrameMetricsAvailableListener { _, m, _ -> onFrame(m, main) }
-        try {
-            act.window.addOnFrameMetricsAvailableListener(l, Handler(t.looper))
-            thread = t; listener = l
-        } catch (_: Exception) { t.quitSafely() }
-    }
-
-    fun detach(act: Activity) {
-        listener?.let { try { act.window.removeOnFrameMetricsAvailableListener(it) } catch (_: Exception) { } }
-        listener = null
-        thread?.quitSafely(); thread = null
-    }
-
-    private fun onFrame(m: FrameMetrics, main: Handler) {
-        if (m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return
-        if (SystemClock.uptimeMillis() - startAt < 1500) return
-        val tier = Motion.tier
-        if (tier == "off") { bad = 0; return }
-        val vs = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
-        if (lastVsync != 0L && vs - lastVsync > 100_000_000L) bad = 0
-        lastVsync = vs
-        if (m.getMetric(FrameMetrics.TOTAL_DURATION) > limitNs) bad++ else bad = 0
-        if (tier == "full" && !autoLite && bad >= 10) {
-            autoLite = true; bad = 0
-            main.post {
-                ThemeState.setMotionTier("lite")
-                ToastBus.show("检测到渲染卡顿，已切换为精简动画", "warn")
-            }
-        } else if (tier == "lite" && autoLite && !autoOff && bad >= 20) {
-            autoOff = true; bad = 0
-            main.post {
-                ThemeState.setMotionTier("off")
-                ToastBus.show("持续卡顿，已关闭动画", "warn")
-            }
-        }
     }
 }
 
