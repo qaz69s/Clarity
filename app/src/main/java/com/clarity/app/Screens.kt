@@ -1,0 +1,513 @@
+package com.clarity.app
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// ======================= 概览（home.js） =======================
+
+@Composable
+fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        vm.loadCoreInfo()
+        vm.refreshStatus(true)
+    }
+    Polling(Repo.pollMs(1000)) { now = System.currentTimeMillis(); vm.homeTick() }
+
+    val st = vm.status
+    val running = st.running
+    val upSec = st.uptime + (if (running && st.at > 0) (now - st.at) / 1000 else 0)
+    val overline = weekdayCn() + " · " + if (running) "已运行 " + guardCn(upSec) else "未运行"
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance()),
+        verticalArrangement = Arrangement.spacedBy(Dim.Gap),
+    ) {
+        Header(overline, "Clarity") {
+            RoundButton(Glyph.Doc, Card, Ink, desc = "运行日志", onClick = openLog)
+            RoundButton(Glyph.Refresh, Solid, OnSolid, desc = "刷新") { vm.homeRefresh() }
+        }
+
+        if (vm.coreInstalled == false) {
+            Note("未安装 Concord 内核。在 settings.ini 设置 CORE_URL / CORE_REPO，或放置 bin/concord。")
+            PrimaryButton(if (vm.coreDownloading) "下载中（≤3 分钟）" else "下载内核", busy = vm.coreDownloading) { vm.downloadCore() }
+        }
+
+        // 电源块 + 两个统计块：一行，三块同高（Honk Box bento）
+        Row(Modifier.fillMaxWidth().height(156.dp), horizontalArrangement = Arrangement.spacedBy(Dim.Gap)) {
+            PowerCard(vm, Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
+                BentoCard(Modifier.weight(1f).fillMaxWidth(), padding = 14.dp) {
+                    Label("本次流量")
+                    Spacer(Modifier.weight(1f))
+                    BigNumber(if (running) vm.trafficTotal?.let { splitNum(it) } ?: ("—" to "") else ("—" to ""))
+                }
+                BentoCard(Modifier.weight(1f).fillMaxWidth(), padding = 14.dp) {
+                    Label("连接 · 内存")
+                    Spacer(Modifier.weight(1f))
+                    val mem = (vm.memBytes ?: if (st.rss > 0) st.rss * 1024 else null)?.let { " / " + fmtBytes(it).replace(Regex("\\.\\d+ MB"), " MB") } ?: ""
+                    BigNumber(if (running) ((vm.connCount ?: "—") to mem) else ("—" to ""))
+                }
+            }
+        }
+
+        if (!running && st.lastError.isNotBlank() && vm.powerBusy == null) Note(st.lastError, "err")
+        vm.statusError?.let { Note(it, "warn") }
+
+        BentoCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Label("实时速率")
+                    SpacerH(4.dp)
+                    val dn = if (running) vm.speedDn else null
+                    val up = if (running) vm.speedUp else null
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(dn?.first ?: "—", color = Ink, fontSize = Type.Number, fontWeight = FontWeight.Black, maxLines = 1)
+                        Text(" ${dn?.second ?: ""} ↓", color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+                    }
+                    Text("↑ " + (up?.let { it.first + " " + it.second } ?: "—"), color = Gray, fontSize = 12.sp)
+                }
+                SpeedBars(vm.dnS.toList(), Modifier.width(132.dp).height(48.dp))
+            }
+        }
+
+        BentoCard(Modifier.fillMaxWidth().alpha(if (running) 1f else 0.55f)) {
+            Label("出站模式")
+            SpacerH(10.dp)
+            val modes = listOf("rule", "global", "direct")
+            Segmented(listOf("规则", "全局", "直连"), modes.indexOf(vm.runMode), enabled = running) { vm.setRunModeTo(modes[it]) }
+        }
+
+        BentoCard(Modifier.fillMaxWidth().alpha(if (running) 1f else 0.55f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("当前出口")
+                Spacer(Modifier.weight(1f))
+                Text("切换", Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = openProxies).padding(horizontal = 6.dp, vertical = 2.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            SpacerH(10.dp)
+            val ex = vm.exit
+            val exErr = vm.exitError
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    !running -> {
+                        CountryBadge("—", 40.dp, null); SpacerW(12.dp)
+                        Text("未连接", color = Gray, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
+                    }
+                    exErr != null && ex == null -> {
+                        CountryBadge("!", 40.dp, null); SpacerW(12.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text("无法读取", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
+                            Text(exErr, color = Gray, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    ex == null -> {
+                        CountryBadge("—", 40.dp, null); SpacerW(12.dp)
+                        Text("读取中…", color = Gray, fontSize = Type.Body)
+                    }
+                    else -> {
+                        CountryBadge(ex.badge, 40.dp, ex.badgeKey)
+                        SpacerW(12.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(ex.name, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ex.path, color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (ex.delay != null) { SpacerW(8.dp); DelayPill(ex.delay) }
+                    }
+                }
+            }
+        }
+
+        val ver = if (st.version.isNotEmpty() && st.version != "not installed") "Concord " + st.version.replace(Regex("^v?"), "v") else "内核未安装"
+        Text(if (running) "$ver · PID ${st.pid}" else ver, Modifier.fillMaxWidth().padding(top = 2.dp), color = Gray, fontSize = Type.Small, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+private fun BigNumber(parts: Pair<String, String>) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(parts.first, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        if (parts.second.isNotEmpty()) {
+            Text(" " + parts.second.trim(), color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
+        }
+    }
+}
+
+private val MODE_LABEL = mapOf("tun" to "TUN", "tproxy" to "TPROXY", "redirect" to "REDIRECT", "mixed" to "混合")
+
+@Composable
+private fun PowerCard(vm: AppVm, modifier: Modifier) {
+    val st = vm.status
+    val ml = MODE_LABEL[st.mode] ?: "TPROXY"
+    val busy = vm.powerBusy
+    val (top, big, small) = when {
+        busy != null -> Triple("$ml · 请稍候", busy, "请稍候")
+        st.running -> Triple("$ml · 运行中", "已连接", "点按断开")
+        st.state == "paused_by_smart" -> Triple("$ml · 已暂停", "智能暂停", "点按连接")
+        st.state == "disabled" -> Triple("$ml · 已停用", "已停用", "点按连接")
+        else -> Triple("$ml · 未运行", "未连接", "点按连接")
+    }
+    val active = st.running && busy == null
+    BentoCard(modifier, color = if (active) Orange else Solid, onClick = { vm.togglePower() }, padding = 14.dp) {
+        Text(top, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SpacerH(10.dp)
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+            if (busy != null) CircularProgressIndicator(Modifier.size(20.dp), color = Orange, strokeWidth = 2.dp)
+            else Icon(Glyph.Power, "启动或停止代理", Modifier.size(22.dp), tint = if (active) Orange else Color(0xFF1F1D1A))
+        }
+        Spacer(Modifier.weight(1f))
+        Text(big, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        Text(small, color = Color.White.copy(alpha = 0.85f), fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ======================= 节点（proxies.js） =======================
+
+@Composable
+fun ProxiesScreen(vm: AppVm) {
+    var search by rememberSaveable { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }
+    var filterSheet by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var lastTouch by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) lastTouch = System.currentTimeMillis() }
+
+    LaunchedEffect(Unit) {
+        vm.showCachedProxies()
+        vm.loadProxies()
+        if (vm.silentDue()) { delay(600); vm.testAll(true) }
+    }
+    // 后台刷新，用户正在滑动列表时跳过
+    var firstPoll by remember { mutableStateOf(true) }
+    Polling(30_000) {
+        if (firstPoll) { firstPoll = false; return@Polling }
+        if (!vm.testing && vm.pendingNode.isEmpty() && System.currentTimeMillis() - lastTouch > 4000) {
+            if (vm.silentDue()) vm.testAll(true) else vm.loadProxies()
+        }
+    }
+
+    val ql = q.trim().lowercase()
+    val sub = buildString {
+        append("${vm.nodeCount} 个节点")
+        val t = vm.lastTest
+        if (t > 0) {
+            val m = (System.currentTimeMillis() - t) / 60_000
+            append(" · ").append(
+                when {
+                    m < 1 -> "刚刚测速"
+                    m < 60 -> "$m 分钟前测速"
+                    m < 1440 -> "${m / 60} 小时前测速"
+                    else -> "${m / 1440} 天前测速"
+                },
+            )
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Dim.Page, end = Dim.Page, bottom = navClearance())) {
+        item(key = "header") {
+            Header(sub, "节点") {
+                RoundButton(Glyph.Zap, Orange, Color.White, busy = vm.testing, desc = "测速") { vm.testAll(false) }
+                RoundButton(Glyph.Search, if (search) Solid else Card, if (search) OnSolid else Ink, desc = "搜索") { search = !search; if (!search) q = "" }
+                RoundButton(Glyph.Filter, Card, Ink, desc = "排序与筛选") { filterSheet = true }
+            }
+            if (search) {
+                SearchField(q, "搜索节点") { q = it }
+                SpacerH(Dim.Gap)
+            }
+        }
+        val err = vm.pxError
+        if (!vm.pxLoaded) {
+            item(key = "state") {
+                if (err != null) {
+                    BentoCard(Modifier.fillMaxWidth()) {
+                        Text(err, color = Ink, fontSize = Type.Body)
+                        if (!vm.pxStopped) {
+                            Text("请检查 external-controller。", color = Gray, fontSize = Type.Small)
+                            SpacerH(10.dp)
+                            val scope = rememberCoroutineScope()
+                            GhostButton("重试") { scope.launch { vm.loadProxies() } }
+                        }
+                    }
+                } else EmptyCard("正在读取节点…")
+            }
+            return@LazyColumn
+        }
+        if (vm.groups.isEmpty()) {
+            item(key = "empty") { EmptyCard("配置中没有策略组。") }
+            return@LazyColumn
+        }
+        val shownGroups = vm.groups.filter { g -> ql.isEmpty() || g == vm.openGroup || g.lowercase().contains(ql) || vm.members(g, ql).isNotEmpty() }
+        shownGroups.forEachIndexed { gi, g ->
+            val p = vm.P[g] ?: return@forEachIndexed
+            val expanded = vm.openGroup == g
+            item(key = "g:$g") {
+                GroupRow(vm, g, p, expanded, Modifier.padding(top = if (gi == 0) 0.dp else Dim.Gap)) { vm.toggleGroup(g) }
+            }
+            if (expanded) {
+                val list = vm.members(g, ql)
+                if (list.isEmpty()) {
+                    item(key = "e:$g") {
+                        Text(
+                            if (ql.isNotEmpty()) "没有匹配的节点" else "没有节点",
+                            Modifier.fillMaxWidth().clip(segmentShape(false, true)).background(Card).padding(Dim.RowPadH),
+                            color = Gray, fontSize = Type.Body,
+                        )
+                    }
+                }
+                val rows = list.chunked(2)
+                itemsIndexed(rows, key = { i, r -> "n:$g:$i:" + r.joinToString("\u0001") }) { i, r ->
+                    val last = i == rows.lastIndex
+                    Row(
+                        Modifier.fillMaxWidth().clip(segmentShape(false, last)).background(Card)
+                            .padding(start = 12.dp, end = 12.dp, top = if (i == 0) 10.dp else 4.dp, bottom = if (last) 12.dp else 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        r.forEach { n -> NodeCard(vm, g, n, p.testUrl, Modifier.weight(1f)) }
+                        if (r.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+
+    if (filterSheet) {
+        Sheet("排序与筛选", onDismiss = { filterSheet = false }) {
+            Label("排序")
+            SpacerH(8.dp)
+            val sorts = listOf("default", "delay", "name")
+            Segmented(listOf("默认", "延迟", "名称"), sorts.indexOf(vm.pxSort).coerceAtLeast(0)) { vm.setSort(sorts[it]) }
+            SpacerH(12.dp)
+            SettingsCard { SwitchRow("隐藏超时节点", null, vm.hideTimeout) { vm.setHideTo(it) } }
+            SpacerH(14.dp)
+            Label("进入本页时静默测速")
+            SpacerH(8.dp)
+            val opts = listOf(0, 5, 10, 30)
+            Segmented(listOf("关闭", "5 分钟", "10 分钟", "30 分钟"), opts.indexOf(vm.silentMin).coerceAtLeast(0)) { vm.setSilent(opts[it]) }
+        }
+    }
+}
+
+/** 策略组一行：图标、名称、类型 · 当前选择、延迟、箭头；点按展开 */
+@Composable
+private fun GroupRow(vm: AppVm, g: String, p: Px, expanded: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    Column(modifier.fillMaxWidth().clip(segmentShape(true, !expanded)).background(Card)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(onClick = onToggle).padding(horizontal = Dim.RowPadH, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GroupIcon(g, p.icon, Dim.Badge)
+            SpacerW(12.dp)
+            Column(Modifier.weight(1f)) {
+                Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.type + " · " + (p.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            SpacerW(8.dp)
+            DelayPill(vm.delayOf(g))
+            SpacerW(6.dp)
+            Icon(Glyph.Chevron, if (expanded) "收起" else "展开", Modifier.size(18.dp).rotate(if (expanded) 90f else 0f), tint = Gray)
+        }
+        if (expanded) Box(Modifier.padding(horizontal = Dim.RowPadH)) { Divider() }
+    }
+}
+
+/** 节点卡（2 列网格）：名称、类型、延迟；当前节点描边 */
+@Composable
+private fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: Modifier) {
+    val p = vm.P[n]
+    val on = vm.P[g]?.now == n
+    val pending = vm.pendingNode == n
+    val dl = vm.delayOf(n, 0, gurl)
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp))
+            .background(if (on) OrangeSoft else Beige.copy(alpha = if (ThemeState.dark) 0.7f else 0.55f))
+            .then(if (on) Modifier.border(BorderStroke(1.5.dp, Orange), RoundedCornerShape(14.dp)) else Modifier)
+            .clickable { vm.pickNode(g, n) }
+            .alpha(if (pending) 0.6f else 1f)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+    ) {
+        Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
+        SpacerH(4.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (p?.isGroup == true) (p?.type ?: "") else ptype(p?.type), Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
+            if (pending) CircularProgressIndicator(Modifier.size(12.dp), color = Orange, strokeWidth = 1.5.dp)
+            else Text(
+                when { dl == null -> "—"; dl == -1 -> "直连"; dl <= 0 -> "超时"; else -> dl.toString() },
+                color = delayColor(dl), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+        }
+    }
+}
+
+// ======================= 连接（conns.js） =======================
+
+private const val MAX_CONNS = 150
+
+@Composable
+fun ConnsScreen(vm: AppVm) {
+    var q by rememberSaveable { mutableStateOf("") }
+    var cat by rememberSaveable { mutableStateOf("all") }
+    var detail by remember { mutableStateOf<Conn?>(null) }
+    var askKill by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    Polling(Repo.pollMs(1500)) { vm.pollConns() }
+
+    val list = vm.conns
+    val counts = mapOf("all" to list.size, "proxy" to list.count { it.kind == "proxy" }, "direct" to list.count { it.kind == "direct" }, "reject" to list.count { it.kind == "reject" })
+    val ql = q.trim().lowercase()
+    val filtered = list.filter { c ->
+        (cat == "all" || c.kind == cat) && (ql.isEmpty() ||
+            listOf(c.hostText, c.dstIp, c.srcIp, c.procText, c.processPath, c.ruleText, c.chains.joinToString(" ")).joinToString(" ").lowercase().contains(ql))
+    }
+    // 手指在列表上时保持顺序（不在点按下跳动），否则按速率排
+    var order by remember { mutableStateOf<List<String>>(emptyList()) }
+    val sorted = if (listState.isScrollInProgress && order.isNotEmpty()) {
+        val pos = order.withIndex().associate { it.value to it.index }
+        filtered.sortedBy { pos[it.id] ?: Int.MAX_VALUE }
+    } else filtered.sortedWith(compareByDescending<Conn> { vm.connSpeeds[it.id] ?: 0.0 }.thenByDescending { it.start })
+    LaunchedEffect(sorted.map { it.id }) { order = sorted.map { it.id } }
+    val shown = sorted.take(MAX_CONNS)
+
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Dim.Page, end = Dim.Page, bottom = navClearance())) {
+        item(key = "header") {
+            Header("${list.size} 个活动连接", "连接") {
+                RoundButton(if (vm.connsPaused) Glyph.Play else Glyph.Pause, if (vm.connsPaused) Orange else Card, if (vm.connsPaused) Color.White else Ink, desc = if (vm.connsPaused) "继续刷新" else "暂停刷新") {
+                    vm.connsPaused = !vm.connsPaused
+                }
+                RoundButton(Glyph.Close, RedSoft, Red, desc = "断开全部连接") { if (list.isNotEmpty()) askKill = true }
+            }
+            SearchField(q, "搜索域名、IP、进程") { q = it }
+            SpacerH(Dim.Gap)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("all" to "全部", "proxy" to "代理", "direct" to "直连", "reject" to "拦截").forEach { (k, l) ->
+                    val on = cat == k
+                    Text(
+                        "$l ${counts[k] ?: 0}",
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Solid else Card).clickable { cat = k }.padding(horizontal = 14.dp, vertical = 7.dp),
+                        color = if (on) OnSolid else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            SpacerH(Dim.Gap)
+        }
+        val msg = when {
+            vm.connsStopped -> "内核未运行。"
+            vm.connsMsg != null && list.isEmpty() -> vm.connsMsg
+            !vm.connsLoaded -> "正在读取连接…"
+            shown.isEmpty() -> if (list.isNotEmpty()) "没有匹配的连接" else "暂无活动连接"
+            else -> null
+        }
+        if (msg != null) {
+            item(key = "msg") { EmptyCard(msg) }
+            return@LazyColumn
+        }
+        itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
+            ConnRow(vm, c, first = i == 0, last = i == shown.lastIndex) { detail = c }
+        }
+        if (sorted.size > MAX_CONNS) item(key = "more") {
+            Text("仅显示前 $MAX_CONNS 条，可用搜索缩小范围", Modifier.fillMaxWidth().padding(8.dp), color = Gray, fontSize = Type.Small, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+
+    if (askKill) {
+        ConfirmSheet("断开全部连接", "将断开当前 ${list.size} 个连接，应用会自动重新建立连接。", "全部断开", danger = true, onDismiss = { askKill = false }) { vm.closeAllConns() }
+    }
+    detail?.let { c0 ->
+        val c = list.firstOrNull { it.id == c0.id } ?: c0
+        Sheet("连接详情", onDismiss = { detail = null }) {
+            SettingsCard {
+                val rows = listOf(
+                    "目标" to c.hostText + if (c.host.isNotEmpty() && c.dstIp.isNotEmpty()) "（${c.dstIp}:${c.dstPort}）" else "",
+                    "来源" to c.srcIp.ifEmpty { "—" } + if (c.srcPort.isNotEmpty()) ":${c.srcPort}" else "",
+                    "类型" to listOf(c.type, c.network).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "—" },
+                    "规则" to c.ruleText.ifEmpty { "—" },
+                    "链路" to c.chains.reversed().joinToString(" › ").ifEmpty { "—" },
+                    "应用" to c.procText.ifEmpty { "—" },
+                    "流量" to "↑ ${fmtBytes(c.upload)}  ↓ ${fmtBytes(c.download)}",
+                    "开始" to (parseIso(c.start)?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date(it)) } ?: "—"),
+                )
+                rows.forEachIndexed { i, (k, v) -> if (i > 0) InsetDivider(); KvRow(k, v) }
+            }
+            SpacerH(12.dp)
+            DangerButton("断开此连接") { detail = null; vm.closeConn(c.id) }
+        }
+    }
+}
+
+/** 一条连接：主机 · 下载速率，下面是分流标签 + 出口 · 规则 · 进程 */
+@Composable
+private fun ConnRow(vm: AppVm, c: Conn, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    val k = c.kind
+    val tag = c.chains.lastOrNull() ?: ""
+    val exit = c.chains.firstOrNull() ?: ""
+    val bits = listOfNotNull(exit.takeIf { it.isNotEmpty() && it != tag }, c.ruleText.takeIf { it.isNotEmpty() }, c.procText.takeIf { it.isNotEmpty() })
+    Column(Modifier.fillMaxWidth().clip(segmentShape(first, last)).background(Card).clickable(onClick = onClick)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.hostText, Modifier.weight(1f), color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SpacerW(8.dp)
+                val sp = if (k == "reject") "已拦截" else fmtSpeed(vm.connSpeeds[c.id] ?: 0.0).let { "↓ ${it.first} ${it.second}" }
+                Text(sp, color = if (k == "reject") Red else Muted, fontSize = 12.sp, maxLines = 1)
+            }
+            SpacerH(3.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (k) {
+                    "reject" -> Tag("REJECT", RedSoft, Red)
+                    "direct" -> Tag(tag.ifEmpty { "DIRECT" }, GreenSoft, Green)
+                    else -> Tag(tag.ifEmpty { "代理" }, OrangeSoft, Orange)
+                }
+                if (bits.isNotEmpty()) {
+                    SpacerW(6.dp)
+                    Text(bits.joinToString(" · "), color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (!last) Box(Modifier.padding(horizontal = 14.dp)) { Divider() }
+    }
+}

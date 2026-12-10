@@ -2,7 +2,7 @@ name: Build Clarity APK
 
 on:
   push:
-    branches: [clarity]
+    branches: [clarity, clarity-compose]
   workflow_dispatch:
 
 permissions:
@@ -17,11 +17,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Android SDK packages
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Android SDK packages (material3 1.5 needs platform 37.1)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
         # 想用自己的签名：在仓库 Secrets 里放 base64 的 jks，并设置下列环境变量
         # env:
         #   CLARITY_KEYSTORE: ${{ runner.temp }}/release.jks
@@ -33,9 +33,12 @@ jobs:
           name: Clarity-apk
           path: app/build/outputs/apk/release/*.apk
       - name: Read module version
+        if: github.ref == 'refs/heads/clarity'
         id: ver
         run: echo "v=$(sed -n 's/^version=//p' module/module.prop | tr -d '\r')" >> "$GITHUB_OUTPUT"
+      # 只有 clarity 分支发布 prerelease；其他分支（如 clarity-compose）只上传 artifact
       - name: Publish APK to a release
+        if: github.ref == 'refs/heads/clarity'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: clarity-${{ steps.ver.outputs.v }}

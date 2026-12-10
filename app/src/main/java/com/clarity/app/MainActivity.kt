@@ -1,396 +1,318 @@
 package com.clarity.app
 
-import android.annotation.SuppressLint
-import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.res.Configuration
-import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.Color as AColor
 import android.net.Uri
 import android.os.Bundle
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.WebViewAssetLoader
-import java.io.ByteArrayInputStream
-import java.net.URLConnection
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
-class MainActivity : Activity() {
-
-    companion object {
-        const val HOST = "appassets.androidplatform.net"
-        const val ORIGIN = "https://$HOST/"
-    }
-
-    private lateinit var root: FrameLayout
-    private var web: WebView? = null
-    private var splash: View? = null
-    private var splashText: TextView? = null
-
-    // 系统栏 / 刘海 insets（CSS px）
-    @Volatile private var insetTop = 0f
-    @Volatile private var insetBottom = 0f
-    @Volatile private var insetLeft = 0f
-    @Volatile private var insetRight = 0f
-    private var edgeToEdge = true
-    private var lastInsets: WindowInsetsCompat? = null
-    private var pendingLoad = false
-    private var insetsReady = false
-
+/**
+ * 原生 Jetpack Compose 界面（取代 WebView + JS 桥）。
+ * 启动流程与原来一致：取 root → 检查模块（安装 / 更新 / 待重启）→ 主界面。
+ */
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        root = FrameLayout(this)
-        setContentView(root)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> onInsets(insets); insets }
-        showSplash("正在获取 root 权限…")
-        checkAndStart()
+        Repo.init(applicationContext)
+        ThemeState.load()
+        applyBars(ThemeState.dark)
+        setContent { ClarityRoot(this) }
     }
 
-    // ---------------------------------------------------------------- 启动流程
-
-    private fun checkAndStart() {
-        thread {
-            if (!RootShell.hasRoot(force = true)) {
-                runOnUiThread { noRootDialog() }
-                return@thread
-            }
-            setSplash("正在检查模块…")
-            val st = ModuleManager.state()
-            runOnUiThread { decide(st) }
-        }
+    fun applyBars(dark: Boolean) {
+        val style = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT) else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
-    private fun decide(st: ModuleManager.State) {
-        val bundled = BuildConfig.MODULE_VERSION
-        when {
-            !st.installed && st.pendingReboot -> rebootDialog("模块已安装，重启手机后生效。")
-            !st.installed -> dialog(
-                "安装 Clarity 模块",
-                "设备上还没有 Clarity 模块。App 内置了 $bundled，现在安装吗？\n\n安装后需要重启一次。",
-                "安装", { installModule() },
-                "退出", { finish() },
-            )
-            st.removing -> dialog(
-                "模块将被卸载",
-                "模块已在管理器里标记为卸载，重启后会移除。要重新安装吗？",
-                "重新安装", { installModule() },
-                "仍然打开", { loadUi() },
-            )
-            st.outdated -> dialog(
-                "有新版本模块",
-                "已安装 ${st.activeVersion}，App 内置 $bundled。现在更新吗？（更新后重启生效）",
-                "更新", { installModule() },
-                "暂不", { loadUi() },
-            )
-            else -> {
-                if (st.disabled) Toast.makeText(this, "模块已在管理器中被禁用", Toast.LENGTH_LONG).show()
-                loadUi()
-            }
-        }
-    }
-
-    private fun installModule() {
-        val log = TextView(this).apply {
-            typeface = Typeface.MONOSPACE
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextIsSelectable(true)
-            val p = dp(20); setPadding(p, dp(8), p, dp(8))
-        }
-        val scroll = ScrollView(this).apply { addView(log) }
-        val dlg = AlertDialog.Builder(this, R.style.Theme_Clarity_Dialog)
-            .setTitle("正在安装模块")
-            .setView(scroll)
-            .setCancelable(false)
-            .setPositiveButton(" ", null)
-            .setNegativeButton(" ", null)
-            .create()
-        dlg.show()
-        val posBtn = dlg.getButton(AlertDialog.BUTTON_POSITIVE).apply { visibility = View.GONE }
-        val negBtn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE).apply { visibility = View.GONE }
-        fun buttons(pos: String, onPos: () -> Unit, neg: String, onNeg: () -> Unit) {
-            posBtn.text = pos; posBtn.visibility = View.VISIBLE
-            posBtn.setOnClickListener { dlg.dismiss(); onPos() }
-            negBtn.text = neg; negBtn.visibility = View.VISIBLE
-            negBtn.setOnClickListener { dlg.dismiss(); onNeg() }
-        }
-        thread {
-            val ok = ModuleManager.install(this) { line ->
-                runOnUiThread {
-                    log.append(line); log.append("\n")
-                    scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-                }
-            }
-            runOnUiThread {
-                if (ok) {
-                    dlg.setTitle("安装完成，重启后生效")
-                    buttons("立即重启", { thread { ModuleManager.reboot() } }, "稍后", { finish() })
-                } else {
-                    dlg.setTitle("安装失败")
-                    buttons("重试", { installModule() }, "退出", { finish() })
-                }
-            }
-        }
-    }
-
-    private fun noRootDialog() = dialog(
-        "需要 root 权限",
-        "Clarity 通过 root 运行模块脚本。请在 Magisk / KernelSU / APatch 中允许 Clarity 的超级用户权限后重试。",
-        "重试", { showSplash("正在获取 root 权限…"); checkAndStart() },
-        "退出", { finish() },
-    )
-
-    private fun rebootDialog(msg: String) = dialog(
-        "需要重启", msg,
-        "立即重启", { thread { ModuleManager.reboot() } },
-        "稍后", { finish() },
-    )
-
-    private fun dialog(title: String, msg: String, pos: String, onPos: () -> Unit, neg: String, onNeg: () -> Unit) {
-        if (isFinishing) return
-        AlertDialog.Builder(this, R.style.Theme_Clarity_Dialog)
-            .setTitle(title).setMessage(msg).setCancelable(false)
-            .setPositiveButton(pos) { _, _ -> onPos() }
-            .setNegativeButton(neg) { _, _ -> onNeg() }
-            .show()
-    }
-
-    // ---------------------------------------------------------------- WebView
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun loadUi() {
-        if (web != null) return
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        val wv = WebView(this)
-        web = wv
-        wv.setBackgroundColor(Color.TRANSPARENT)
-        wv.overScrollMode = View.OVER_SCROLL_NEVER
-        wv.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            mediaPlaybackRequiresUserGesture = true
-            textZoom = 100
-        }
-        val loader = WebViewAssetLoader.Builder()
-            .setDomain(HOST)
-            .addPathHandler("/internal/") { path ->
-                if (path == "insets.css") text("text/css", insetsCss()) else null
-            }
-            .addPathHandler("/cache/") { path -> stagedFile(path) }
-            .addPathHandler("/") { path -> asset(path) }
-            .build()
-        wv.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (request.url.host == HOST && (request.url.encodedPath ?: "").startsWith("/__ctl/"))
-                    return CtlProxy.handle(request)
-                return loader.shouldInterceptRequest(request.url)
-            }
-
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val u = request.url
-                if (u.host == HOST) return false
-                openExternal(u); return true
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                pushInsets(); hideSplash()
-            }
-        }
-        wv.webChromeClient = WebChromeClient()
-        wv.addJavascriptInterface(KsuBridge(this, wv), "ksu")
-        root.addView(wv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // 等拿到 insets 再加载，保证首帧 insets.css 就是正确值
-        if (insetsReady) wv.loadUrl(ORIGIN + "index.html") else pendingLoad = true
-        ViewCompat.requestApplyInsets(root)
-    }
-
-    private fun asset(path: String): WebResourceResponse? {
-        val p = path.ifEmpty { "index.html" }.trimStart('/')
-        if (p.contains("..")) return null
-        return try {
-            val stream = assets.open("webroot/$p")
-            WebResourceResponse(mime(p), if (isText(p)) "utf-8" else null, stream)
-        } catch (_: Exception) {
-            WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, ByteArrayInputStream(ByteArray(0)))
-        }
-    }
-
-    /** config.sh stage 会把配置复制到模块 webroot/cache/ 下，通过 root 读出来 */
-    private fun stagedFile(path: String): WebResourceResponse? {
-        if (path.contains("/") || path.contains("..")) return null
-        val r = RootShell.runRaw("cat ${RootShell.q("${ModuleManager.MOD_DIR}/webroot/cache/$path")}", 15_000)
-        if (r.code != 0) return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, ByteArrayInputStream(ByteArray(0)))
-        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(r.out)).apply {
-            responseHeaders = mapOf("Cache-Control" to "no-store")
-        }
-    }
-
-    private fun text(mime: String, s: String) = WebResourceResponse(mime, "utf-8", ByteArrayInputStream(s.toByteArray()))
-
-    private fun mime(p: String): String = when (p.substringAfterLast('.', "").lowercase()) {
-        "html", "htm" -> "text/html"
-        "js", "mjs" -> "text/javascript"
-        "css" -> "text/css"
-        "json" -> "application/json"
-        "svg" -> "image/svg+xml"
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        "webp" -> "image/webp"
-        "woff2" -> "font/woff2"
-        "woff" -> "font/woff"
-        "ttf" -> "font/ttf"
-        "txt", "yaml", "yml", "ini" -> "text/plain"
-        else -> URLConnection.guessContentTypeFromName(p) ?: "application/octet-stream"
-    }
-
-    private fun isText(p: String) = mime(p).let { it.startsWith("text/") || it.endsWith("json") || it.endsWith("xml") }
-
-    private fun openExternal(u: Uri) {
+    fun openUrl(url: String) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "没有可以打开链接的应用", Toast.LENGTH_SHORT).show()
         }
     }
+}
 
-    // ---------------------------------------------------------------- insets / 沉浸
+enum class Tab(val icon: ImageVector, val label: String) {
+    Home(Glyph.Home, "概览"),
+    Proxies(Glyph.Globe, "节点"),
+    Conns(Glyph.Swap, "连接"),
+    Settings(Glyph.Gear, "设置"),
+}
 
-    private fun onInsets(insets: WindowInsetsCompat) {
-        lastInsets = insets
-        val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        val d = resources.displayMetrics.density
-        val w = web
-        if (edgeToEdge) {
-            insetTop = b.top / d; insetBottom = b.bottom / d; insetLeft = b.left / d; insetRight = b.right / d
-            w?.setPadding(0, 0, 0, 0)
-        } else {
-            insetTop = 0f; insetBottom = 0f; insetLeft = 0f; insetRight = 0f
-            w?.setPadding(b.left, b.top, b.right, b.bottom)
+/** 设置下的子页面（web 的 #/mode #/smart #/more #/log #/editor） */
+enum class Sub { Mode, Smart, More, Log, Editor }
+
+/** 启动阶段 */
+private sealed interface Boot {
+    data class Splash(val msg: String) : Boot
+    data object NoRoot : Boot
+    data class Ask(val title: String, val msg: String, val pos: String, val neg: String, val onPos: String, val onNeg: String) : Boot
+    data object Installing : Boot
+    data object Ready : Boot
+}
+
+@Composable
+private fun ClarityRoot(act: MainActivity) {
+    ThemeState.systemDark = isSystemInDarkTheme()
+    val dark = ThemeState.dark
+    LaunchedEffect(dark) { act.applyBars(dark) }
+
+    var boot by remember { mutableStateOf<Boot>(Boot.Splash("正在获取 root 权限…")) }
+    val installLog = remember { mutableStateListOf<String>() }
+    var installOk by remember { mutableStateOf<Boolean?>(null) }
+    var checkSeq by remember { mutableStateOf(0) }
+    val ctx = LocalContext.current
+
+    LaunchedEffect(checkSeq) {
+        boot = Boot.Splash("正在获取 root 权限…")
+        val root = withContext(Dispatchers.IO) { RootShell.hasRoot(force = true) }
+        if (!root) { boot = Boot.NoRoot; return@LaunchedEffect }
+        // 预热两个常驻 root shell，首屏的脚本调用不用再等 su 启动（原 KsuBridge 的做法）
+        repeat(2) { thread { ShellPool.run(":", 15_000) } }
+        boot = Boot.Splash("正在检查模块…")
+        val st = withContext(Dispatchers.IO) { ModuleManager.state() }
+        val bundled = BuildConfig.MODULE_VERSION
+        boot = when {
+            !st.installed && st.pendingReboot -> Boot.Ask("需要重启", "模块已安装，重启手机后生效。", "立即重启", "稍后", "reboot", "exit")
+            !st.installed -> Boot.Ask("安装 Clarity 模块", "设备上还没有 Clarity 模块。App 内置了 $bundled，现在安装吗？\n\n安装后需要重启一次。", "安装", "退出", "install", "exit")
+            st.removing -> Boot.Ask("模块将被卸载", "模块已在管理器里标记为卸载，重启后会移除。要重新安装吗？", "重新安装", "仍然打开", "install", "open")
+            st.outdated -> Boot.Ask("有新版本模块", "已安装 ${st.activeVersion}，App 内置 $bundled。现在更新吗？（更新后重启生效）", "更新", "暂不", "install", "open")
+            else -> {
+                if (st.disabled) Toast.makeText(ctx, "模块已在管理器中被禁用", Toast.LENGTH_LONG).show()
+                Boot.Ready
+            }
         }
-        splash?.setPadding(b.left, b.top, b.right, b.bottom)
-        insetsReady = true
-        if (pendingLoad && w != null) { pendingLoad = false; w.loadUrl(ORIGIN + "index.html") }
-        pushInsets()
     }
 
-    private fun insetsCss() =
-        ":root{--window-inset-top:${insetTop}px;--window-inset-bottom:${insetBottom}px;" +
-            "--window-inset-left:${insetLeft}px;--window-inset-right:${insetRight}px;}"
+    val scheme = if (dark) darkColorScheme(primary = Orange, background = Cream, surface = Card, onSurface = Ink)
+    else lightColorScheme(primary = Orange, background = Cream, surface = Card, onSurface = Ink)
 
-    private fun pushInsets() {
-        val w = web ?: return
-        w.evaluateJavascript(
-            "(function(s){if(!s)return;s.setProperty('--window-inset-top','${insetTop}px');" +
-                "s.setProperty('--window-inset-bottom','${insetBottom}px');" +
-                "s.setProperty('--window-inset-left','${insetLeft}px');" +
-                "s.setProperty('--window-inset-right','${insetRight}px');})(document.documentElement&&document.documentElement.style);",
-            null,
+    MaterialTheme(colorScheme = scheme) {
+        Box(Modifier.fillMaxSize().background(Cream)) {
+            fun doAction(a: String) {
+                when (a) {
+                    "reboot" -> thread { ModuleManager.reboot() }
+                    "exit" -> act.finish()
+                    "open" -> boot = Boot.Ready
+                    "install" -> {
+                        boot = Boot.Installing
+                        installLog.clear(); installOk = null
+                        thread {
+                            val ok = ModuleManager.install(act) { line -> act.runOnUiThread { installLog.add(line) } }
+                            act.runOnUiThread { installOk = ok }
+                        }
+                    }
+                }
+            }
+            when (val b = boot) {
+                is Boot.Ready -> {
+                    LaunchedEffect(Unit) { Repo.warmup() }
+                    ClarityApp(act)
+                }
+                is Boot.Splash -> Splash(b.msg)
+                is Boot.NoRoot -> {
+                    Splash("")
+                    BootDialog(
+                        "需要 root 权限",
+                        "Clarity 通过 root 运行模块脚本。请在 Magisk / KernelSU / APatch 中允许 Clarity 的超级用户权限后重试。",
+                        "重试", { checkSeq++ }, "退出", { act.finish() },
+                    )
+                }
+                is Boot.Ask -> {
+                    Splash("")
+                    BootDialog(b.title, b.msg, b.pos, { doAction(b.onPos) }, b.neg, { doAction(b.onNeg) })
+                }
+                is Boot.Installing -> InstallScreen(installLog, installOk, onReboot = { thread { ModuleManager.reboot() } }, onLater = { act.finish() }, onRetry = { doAction("install") })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Splash(msg: String) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(color = Orange)
+        if (msg.isNotEmpty()) {
+            Text(msg, Modifier.padding(top = 16.dp), color = Gray, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun BootDialog(title: String, msg: String, pos: String, onPos: () -> Unit, neg: String, onNeg: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink) },
+        text = { Text(msg, color = Ink, fontSize = 14.sp) },
+        confirmButton = { TextButton(onPos) { Text(pos, color = Orange, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onNeg) { Text(neg, color = Gray) } },
+        containerColor = Card,
+    )
+}
+
+/** 安装模块：进度 + 输出日志（Honk Box ModuleInstallHost 的样式） */
+@Composable
+private fun InstallScreen(log: List<String>, ok: Boolean?, onReboot: () -> Unit, onLater: () -> Unit, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(Dim.Page)) {
+        Text(
+            when (ok) { null -> "正在安装模块…"; true -> "安装完成，重启后生效"; false -> "安装失败" },
+            color = if (ok == false) Red else Ink, fontSize = 20.sp, fontWeight = FontWeight.Black,
         )
-    }
-
-    fun setEdgeToEdge(enable: Boolean) {
-        edgeToEdge = enable
-        lastInsets?.let { onInsets(it) }
-    }
-
-    fun setFullScreen(enable: Boolean) {
-        val c = WindowInsetsControllerCompat(window, window.decorView)
-        if (enable) {
-            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            c.hide(WindowInsetsCompat.Type.systemBars())
-        } else c.show(WindowInsetsCompat.Type.systemBars())
-    }
-
-    // ---------------------------------------------------------------- 返回键
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        val w = web
-        if (w == null) { super.onBackPressed(); return }
-        // 1. 有底部弹层先关弹层；2. 子页面返回上一页；3. 其他标签页回概览；4. 概览页退出
-        w.evaluateJavascript(
-            """
-            (function(){
-              var m=document.querySelectorAll('#sheet-root .sheet-mask');
-              if(m.length){m[m.length-1].click();return 'sheet';}
-              var r=(location.hash||'').replace(/^#\/?/,'').split(/[\/?]/)[0]||'home';
-              if(r==='home')return 'exit';
-              if(['proxies','conns','settings'].indexOf(r)<0){history.back();return 'back';}
-              location.replace('#/home');return 'home';
-            })()
-            """.trimIndent()
-        ) { res -> if (res == "\"exit\"") finish() }
-    }
-
-    // ---------------------------------------------------------------- 启动页
-
-    private fun showSplash(msg: String) {
-        if (splash == null) {
-            val bar = ProgressBar(this)
-            val tv = TextView(this).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(getColor(R.color.fg))
-                alpha = 0.7f
-                gravity = Gravity.CENTER
-                setPadding(0, dp(16), 0, 0)
+        Text("内置模块 ${BuildConfig.MODULE_VERSION}", color = Gray, fontSize = 12.sp)
+        SpacerH(12.dp)
+        if (ok == null) { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Orange, trackColor = Beige); SpacerH(12.dp) }
+        val scroll = rememberScrollState()
+        LaunchedEffect(log.size) { scroll.animateScrollTo(scroll.maxValue) }
+        BentoCard(Modifier.fillMaxWidth().weight(1f), padding = 14.dp) {
+            Box(Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(rememberScrollState())) {
+                Text(log.joinToString("\n").ifEmpty { "等待 Root 授权…" }, color = Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp)
             }
-            splashText = tv
-            splash = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setBackgroundColor(getColor(R.color.bg))
-                addView(bar); addView(tv)
-            }
-            root.addView(splash, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        splash?.visibility = View.VISIBLE
-        splashText?.text = msg
+        SpacerH(14.dp)
+        when (ok) {
+            null -> {}
+            true -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton("稍后", Modifier.weight(1f), onClick = onLater)
+                PrimaryButton("立即重启", Modifier.weight(1f), onClick = onReboot)
+            }
+            false -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton("退出", Modifier.weight(1f), onClick = onLater)
+                PrimaryButton("重试", Modifier.weight(1f), onClick = onRetry)
+            }
+        }
     }
+}
 
-    private fun setSplash(msg: String) = runOnUiThread { splashText?.text = msg }
+@Composable
+private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val stack = remember { mutableStateListOf<Sub>() }
+    var focusApps by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
 
-    private fun hideSplash() {
-        val s = splash ?: return
-        s.animate().alpha(0f).setDuration(180).withEndAction { s.visibility = View.GONE; s.alpha = 1f }.start()
+    LaunchedEffect(vm.toast) {
+        vm.toast?.let {
+            Toast.makeText(ctx, it, if (it.length > 24) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            vm.toast = null
+        }
     }
+    fun open(s: Sub) { if (stack.lastOrNull() != s) stack.add(s) }
+    fun back() { if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); focusApps = false } }
+    // 1. 子页面返回上一页；2. 其他标签页回概览；3. 概览页退出（系统默认）
+    BackHandler(enabled = stack.isNotEmpty()) { back() }
+    BackHandler(enabled = stack.isEmpty() && tab != Tab.Home) { tab = Tab.Home }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        ViewCompat.requestApplyInsets(root)
+    Box(Modifier.fillMaxSize().background(Cream).statusBarsPadding()) {
+        val sub = stack.lastOrNull()
+        val dur = ThemeState.animDuration
+        AnimatedContent(
+            targetState = sub to tab,
+            transitionSpec = { fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2)) },
+            label = "page",
+        ) { (s, t) ->
+            Box(Modifier.fillMaxSize()) {
+                when (s) {
+                    Sub.Mode -> ModeScreen(vm, focusApps) { back() }
+                    Sub.Smart -> SmartScreen(vm) { back() }
+                    Sub.More -> MoreScreen(vm, openSub = { open(it) }, openUrl = { act.openUrl(it) }) { back() }
+                    Sub.Log -> LogScreen(vm) { back() }
+                    Sub.Editor -> EditorScreen(vm) { back() }
+                    null -> when (t) {
+                        Tab.Home -> HomeScreen(vm, openLog = { open(Sub.Log) }, openProxies = { tab = Tab.Proxies })
+                        Tab.Proxies -> ProxiesScreen(vm)
+                        Tab.Conns -> ConnsScreen(vm)
+                        Tab.Settings -> SettingsScreen(vm, open = { open(it) }, openModeApps = { focusApps = true; open(Sub.Mode) })
+                    }
+                }
+            }
+        }
+        if (sub == null) BottomBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
     }
+}
 
-    override fun onResume() { super.onResume(); web?.let { it.onResume(); it.resumeTimers() } }
-    // 退到后台时暂停页面定时器，避免持续轮询脚本
-    override fun onPause() { web?.let { it.onPause(); it.pauseTimers() }; super.onPause() }
-
-    override fun onDestroy() {
-        web?.let { root.removeView(it); it.destroy() }
-        web = null
-        super.onDestroy()
+/** 黑色浮动胶囊底栏；当前标签是强调色胶囊（Honk Box 同款） */
+@Composable
+private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit) {
+    Row(
+        modifier.navigationBarsPadding().padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(30.dp)).background(Solid).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Tab.entries.forEach { t ->
+            val on = t == current
+            Box(
+                Modifier.width(64.dp).height(46.dp).clip(RoundedCornerShape(23.dp))
+                    .background(if (on) Orange else Color.Transparent)
+                    .clickable { onSelect(t) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(t.icon, t.label, Modifier.size(22.dp), tint = if (on) Color.White else Color(0xFF9A958C))
+            }
+        }
     }
 }
