@@ -14,6 +14,10 @@ val moduleVersionCode: Int = moduleProp.getProperty("versionCode").trim().toInt(
 // 7 = 原生 Jetpack Compose 界面（替换 WebView）
 // 8 = 移植 web 全部动效（motion.css / app.js Motion 档位 + 掉帧降级）
 val appUiRev: Int = 8
+// CI 构建号（GitHub Actions run_number）；本地编译为 0。App 内「检查更新」按它比较新旧
+val buildNum: Int = System.getenv("CLARITY_BUILD")?.toIntOrNull() ?: 0
+// 更新来源仓库（发布 clarity-b<构建号> release 的仓库）
+val updateRepo: String = System.getenv("GITHUB_REPOSITORY") ?: "qaz69s/concord"
 
 // 用固定目录（AGP 9 不允许往 SourceSet 里加 Provider）
 val genAssets: File = layout.buildDirectory.dir("generated/clarityAssets").get().asFile
@@ -44,8 +48,11 @@ android {
         applicationId = "com.clarity.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = moduleVersionCode * 10 + appUiRev
-        versionName = "$moduleVersion-ui$appUiRev-compose"
+        // CI：2000000 + 构建号，保证每次推送都比上一版新；本地沿用旧算法
+        versionCode = if (buildNum > 0) 2_000_000 + buildNum else moduleVersionCode * 10 + appUiRev
+        versionName = if (buildNum > 0) "b$buildNum" else "$moduleVersion-ui$appUiRev-compose"
+        buildConfigField("int", "BUILD_NUM", "$buildNum")
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
         buildConfigField("String", "MODULE_ID", "\"$moduleId\"")
         buildConfigField("int", "MODULE_VERSION_CODE", "$moduleVersionCode")
         buildConfigField("String", "MODULE_VERSION", "\"$moduleVersion\"")

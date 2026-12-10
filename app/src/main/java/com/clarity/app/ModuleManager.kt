@@ -46,10 +46,10 @@ object ModuleManager {
         )
     }
 
-    /** 用设备上的 root 管理器安装 App 内置的模块 zip，日志逐行回调。 */
-    fun install(ctx: Context, onLine: (String) -> Unit): Boolean {
-        val zip = File(ctx.cacheDir, "clarity-module.zip")
-        try {
+    /** 用设备上的 root 管理器安装模块 zip（默认 App 内置的，src 为下载的 zip），日志逐行回调。 */
+    fun install(ctx: Context, src: File? = null, onLine: (String) -> Unit): Boolean {
+        val zip = src ?: File(ctx.cacheDir, "clarity-module.zip")
+        if (src == null) try {
             ctx.assets.open("module.zip").use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
         } catch (e: Exception) {
             onLine("! 解包内置模块失败：${e.message}")

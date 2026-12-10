@@ -13,6 +13,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # 统计 module/ 的提交数，给模块编版本号
+      # 构建号：App 用 run_number；模块只在 module/ 有改动时才升版本（免得每次都要重启刷模块）
+      - name: Stamp build numbers
+        id: ver
+        run: |
+          echo "CLARITY_BUILD=${{ github.run_number }}" >> "$GITHUB_ENV"
+          n=$(git rev-list --count HEAD -- module)
+          base=$(sed -n 's/^version=//p' module/module.prop | tr -d '\r')
+          code=$((1000000 + n))
+          sed -i "s/^versionCode=.*/versionCode=$code/; s/^version=.*/version=$base-m$n/" module/module.prop
+          echo "app=$((2000000 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+          echo "module=$code" >> "$GITHUB_OUTPUT"
+          echo "mver=$base-m$n" >> "$GITHUB_OUTPUT"
+          cat module/module.prop
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -28,22 +43,29 @@ jobs:
         #   CLARITY_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         #   CLARITY_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         #   CLARITY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Collect release files
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk out/Clarity.apk
+          cp app/build/generated/clarityAssets/module.zip out/clarity-module.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Clarity-apk
-          path: app/build/outputs/apk/release/*.apk
-      - name: Read module version
-        if: github.ref == 'refs/heads/clarity'
-        id: ver
-        run: echo "v=$(sed -n 's/^version=//p' module/module.prop | tr -d '\r')" >> "$GITHUB_OUTPUT"
-      # 只有 clarity 分支发布 prerelease；其他分支（如 clarity-compose）只上传 artifact
-      - name: Publish APK to a release
-        if: github.ref == 'refs/heads/clarity'
+          path: out/*
+      # 每次推送都发一个 clarity-b<构建号> release；App 设置页里据此提示并一键更新
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: clarity-${{ steps.ver.outputs.v }}
+          tag_name: clarity-b${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Clarity ${{ steps.ver.outputs.v }}
+          name: Clarity b${{ github.run_number }}
           make_latest: false
-          prerelease: true
-          files: app/build/outputs/apk/release/*.apk
+          body: |
+            app=${{ steps.ver.outputs.app }}
+            module=${{ steps.ver.outputs.module }}
+            module_version=${{ steps.ver.outputs.mver }}
+            branch=${{ github.ref_name }}
+            commit=${{ github.sha }}
+          files: |
+            out/Clarity.apk
+            out/clarity-module.zip

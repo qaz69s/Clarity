@@ -509,7 +509,7 @@ private fun actLabel(v: String) = ACT.firstOrNull { it.first == v }?.second ?: "
 
 @Composable
 fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onBack: () -> Unit) {
-    LaunchedEffect(Unit) { vm.loadMore() }
+    LaunchedEffect(Unit) { vm.loadMore(); vm.checkUpdates() }
     var sheet by remember { mutableStateOf<String?>(null) }   // motion | delay | max
     val S = vm.settingsMap
     val st = vm.status
@@ -560,34 +560,51 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
         // ---- 内核与配置 ----
         SectionTitle("内核与配置")
         SettingsCard {
-            val verOk = st.version.isNotEmpty() && st.version != "not installed"
-            NavRow(
-                "内核更新",
-                null,
-                if (vm.updating == "core") "正在更新…" else if (verOk) st.version.substringBefore('-') + " · " + (if (S["CORE_CHANNEL"] == "prerelease") "预发布" else "正式版") else "未安装", enabled = vm.updating == null, busy = vm.updating == "core",
-            ) { vm.runUpdate("core") }
-            InsetDivider()
             NavRow("更新 GeoData", null, if (vm.updating == "geodata") "正在更新…" else null, enabled = vm.updating == null, busy = vm.updating == "geodata") { vm.runUpdate("geodata") }
-        }
-
-        // ---- 控制面板 ----
-        SectionTitle("控制面板")
-        SettingsCard {
-            NavRow("打开在线面板", null, "metacubexd") { vm.openPanel(openUrl) }
         }
 
         // ---- 关于 ----
         SectionTitle("关于")
         SettingsCard {
-            NavRow("外部控制器", null, st.controller.ifEmpty { "未配置" }, mono = st.controller.isNotEmpty())
-            InsetDivider()
-            NavRow("控制器连接", null, vm.ctlModeText)
-            InsetDivider()
             NavRow("数据目录", null, Root.DATA, mono = true)
             InsetDivider()
-            NavRow("App 版本", null, BuildConfig.VERSION_NAME, mono = true)
+            // 有新版本时右侧显示「新版本 bN」，点一下下载并安装
+            val au = vm.appUpdate
+            NavRow(
+                "App 版本", null,
+                when {
+                    vm.selfUpdating == "app" -> "正在更新…"
+                    au != null -> "新版本 " + au.tag.removePrefix("clarity-")
+                    else -> BuildConfig.VERSION_NAME
+                },
+                mono = au == null && vm.selfUpdating != "app",
+                valueColor = if (au != null) Orange else null,
+                busy = vm.selfUpdating == "app",
+                chevron = au != null,
+                onClick = if (au != null && vm.selfUpdating == null) ({ vm.updateApp() }) else null,
+            )
             InsetDivider()
-            NavRow("内置模块", null, BuildConfig.MODULE_VERSION, mono = true)
+            val mu = vm.moduleUpdate
+            val mod = vm.moduleActive
+            NavRow(
+                "模块内核", null,
+                when {
+                    vm.selfUpdating == "module" -> "正在更新…"
+                    mu != null -> "新版本 " + mu.moduleVersion.substringAfterLast('-')
+                    vm.moduleNeedsReboot -> "重启后生效"
+                    else -> mod?.activeVersion?.ifEmpty { null } ?: BuildConfig.MODULE_VERSION
+                },
+                mono = mu == null && !vm.moduleNeedsReboot && vm.selfUpdating != "module",
+                valueColor = if (mu != null || vm.moduleNeedsReboot) Orange else null,
+                busy = vm.selfUpdating == "module",
+                chevron = mu != null || vm.moduleNeedsReboot,
+                onClick = when {
+                    vm.selfUpdating != null -> null
+                    mu != null -> ({ vm.updateModule() })
+                    vm.moduleNeedsReboot -> ({ sheet = "reboot" })
+                    else -> null
+                },
+            )
         }
         SpacerH(Dim.Gap)
         Note("不会改动 config.yaml，只调整运行副本。")
@@ -596,6 +613,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
     when (sheet) {
         "motion" -> PickSheet("动画效果", MOT.map { Triple(it.first, it.second, null) }, ThemeState.motion, onDismiss = { sheet = null }) { ThemeState.setMotionTier(it) }
         "delay" -> NumberSheet("启动延迟", S["BOOT_DELAY"]?.toIntOrNull() ?: 10, 0, 120, "秒", onDismiss = { sheet = null }) { vm.setSettingAsync(mapOf("BOOT_DELAY" to it.toString())) }
+        "reboot" -> ConfirmSheet("重启手机", "模块内核已更新，重启后生效。", okText = "立即重启", onDismiss = { sheet = null }) { sheet = null; vm.rebootPhone() }
         "max" -> NumberSheet("重启上限", S["WATCHDOG_MAX_RESTART"]?.toIntOrNull() ?: 3, 1, 10, "次", onDismiss = { sheet = null }) { vm.setSettingAsync(mapOf("WATCHDOG_MAX_RESTART" to it.toString())) }
     }
 }

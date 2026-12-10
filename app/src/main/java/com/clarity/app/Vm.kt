@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -786,6 +788,66 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             updating = null
         }
     }
+
+    // ---- App / 模块内核 在线更新（GitHub Release clarity-b*） ----
+    var release by mutableStateOf<Updater.Release?>(null)
+    var moduleActive by mutableStateOf<ModuleManager.State?>(null)
+    /** "app" / "module" 正在下载安装 */
+    var selfUpdating by mutableStateOf<String?>(null)
+    var moduleNeedsReboot by mutableStateOf(false)
+    private var releaseAt = 0L
+
+    val appUpdate get() = release?.takeIf { it.apkUrl != null && it.appCode > BuildConfig.VERSION_CODE }
+    val moduleUpdate get() = release?.takeIf { r ->
+        val m = moduleActive
+        r.moduleUrl != null && m != null && r.moduleCode > maxOf(m.activeCode, m.pendingCode)
+    }
+
+    fun checkUpdates(force: Boolean = false) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        try { moduleActive = withContext(Dispatchers.IO) { ModuleManager.state() } } catch (_: Exception) { }
+        moduleNeedsReboot = moduleActive?.pendingReboot == true
+        if (!force && now - releaseAt < 10 * 60_000L && release != null) return@launch
+        try { release = withContext(Dispatchers.IO) { Updater.latest() }; releaseAt = now } catch (_: Exception) { }
+    }
+
+    fun updateApp() {
+        val r = appUpdate ?: return
+        if (selfUpdating != null) return
+        selfUpdating = "app"
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    val f = Updater.download(getApplication(), r.apkUrl!!, "clarity-update.apk")
+                    Updater.installApk(f).also { f.delete() }
+                }
+                // 安装成功时进程通常已被系统结束；能走到这里多半是失败
+                if (!res.ok) say("App 更新失败：" + (res.err.ifBlank { res.out }).takeLast(200))
+            } catch (e: Exception) { say("App 下载失败：" + err(e)) }
+            selfUpdating = null
+        }
+    }
+
+    fun updateModule() {
+        val r = moduleUpdate ?: return
+        if (selfUpdating != null) return
+        selfUpdating = "module"
+        viewModelScope.launch {
+            try {
+                val log = StringBuilder()
+                val ok = withContext(Dispatchers.IO) {
+                    val f = Updater.download(getApplication(), r.moduleUrl!!, "clarity-module.zip")
+                    ModuleManager.install(getApplication(), f) { log.appendLine(it) }.also { f.delete() }
+                }
+                if (ok) { say("模块内核已更新，重启手机后生效"); moduleNeedsReboot = true }
+                else say("模块更新失败：" + log.toString().trim().lines().lastOrNull().orEmpty())
+            } catch (e: Exception) { say("模块下载失败：" + err(e)) }
+            try { moduleActive = withContext(Dispatchers.IO) { ModuleManager.state() } } catch (_: Exception) { }
+            selfUpdating = null
+        }
+    }
+
+    fun rebootPhone() { viewModelScope.launch(Dispatchers.IO) { ModuleManager.reboot() } }
 
     fun loadMore() = viewModelScope.launch {
         try { settingsMap = Root.readSettings(); settingsLoaded = true } catch (_: Exception) { }
