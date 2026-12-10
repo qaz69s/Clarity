@@ -210,36 +210,52 @@ private fun PowerCard(vm: AppVm, upSec: Long, modifier: Modifier) {
     // 运行态切换：底色 380ms 过渡（.hero2 background-color 380ms）；电源钮按下 .93；
     // 忙时电源钮透明度脉冲（pwBusy 1s）；运行中外圈呼吸（ring-breathe 2.4s，仅标准档）
     val bg = animateColorAsState(if (active) Orange else Solid, Motion.tween(380, Motion.EaseOut), label = "powerBg")
-    val iconTint = animateColorAsState(if (active) Orange else Color(0xFF1F1D1A), Motion.tween(380, Motion.EaseOut), label = "powerIcon")
+    // 开关：半透明玻璃圆钮 + 细描边（不再是大白盘）；运行中图标纯白、外圈柔和扩散
+    val k = animateFloatAsState(if (st.running) 1f else 0f, Motion.tween(320, Motion.EaseOut), label = "upK")
     BentoCard(modifier, onClick = { vm.togglePower() }, padding = 14.dp, colorState = bg, pressScale = 0.96f) {
-        // 只有开关，正居中；运行中时下面一行运行时间（不挤动开关位置）
+        // 开关居中；运行中开关上移一点，下面显示 00:00:00
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Box(Modifier.size(60.dp).align(Alignment.Center).then(if (active && Motion.full) Modifier.breatheRing() else Modifier)) {
+            Box(
+                Modifier.size(64.dp).align(Alignment.Center)
+                    .graphicsLayer { translationY = -16.dp.toPx() * k.value }
+                    .then(if (active && Motion.full) Modifier.breatheRing() else Modifier),
+            ) {
                 Box(
-                    Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape).background(Color.White),
+                    Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (active) 0.22f else 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = if (active) 0.45f else 0.14f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (busy != null) CircularProgressIndicator(Modifier.size(22.dp), color = Orange, strokeWidth = 2.dp)
-                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(26.dp), tint = iconTint.value)
+                    if (busy != null) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(28.dp), tint = Color.White.copy(alpha = if (active) 1f else 0.7f))
                 }
             }
-            if (st.running) Text(
-                guardCn(upSec), Modifier.align(Alignment.Center).offset(y = 50.dp).freshOnChange(upSec / 60),
-                color = Color.White.copy(alpha = 0.9f), fontSize = Type.Small, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            if (st.running || k.value > 0f) Text(
+                hms(upSec),
+                Modifier.align(Alignment.Center).graphicsLayer {
+                    alpha = k.value
+                    translationY = (30.dp + 6.dp * (1f - k.value)).toPx()
+                },
+                color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum", letterSpacing = 0.5.sp),
             )
         }
     }
+}
+
+private fun hms(sec0: Long): String {
+    val s = sec0.coerceAtLeast(0)
+    return "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
 }
 
 /** 运行中电源钮外的呼吸光环：透明度 .35↔.9、缩放 1↔1.05（motion.css breathe 2.4s ease-in-out），只在绘制阶段读值 */
 @Composable
 private fun Modifier.breatheRing(): Modifier {
     val t = rememberInfiniteTransition(label = "breathe")
-    val p = t.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = Motion.EaseInOut), RepeatMode.Reverse), label = "breatheP")
+    val p = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = Motion.EaseOut), RepeatMode.Restart), label = "breatheP")
     return this.drawBehind {
-        val k = 1f + 0.05f * p.value
-        val r = size.minDimension / 2f * k + 3.dp.toPx()
-        drawCircle(Color.White.copy(alpha = 0.35f + 0.55f * p.value), radius = r, style = Stroke(2.dp.toPx()))
+        val r = size.minDimension / 2f
+        drawCircle(Color.White.copy(alpha = 0.16f * (1f - p.value)), radius = r * (1f + 0.22f * p.value))
     }
 }
 
