@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -213,7 +214,9 @@ fun GroupPopoverHost(vm: AppVm) {
                         val r = mixRect(src, tgt(), prog.value)
                         translationX = (r.left - tgt().left) - (if (fromRight) r.right - tgt().right else r.left - tgt().left)
                     }
-                    Row(hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    // 小卡片：名称区宽度固定为原卡片的内宽，长名字在整个收回过程中截断位置不变，落回原卡片时不再闪一下
+                    val nameW = if (narrow && o.width > 0f) with(d) { o.width.toDp() } - 24.dp else null
+                    Row(if (nameW != null) hx.width(nameW) else hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     // 头部和原卡片用完全相同的尺寸、字号、内边距与高度，收回时文字图标落在原位，不会跳
                     if (narrow) {
                         if (IconStyle.show) { GroupIcon(g, p?.icon, 38.dp); SpacerW(10.dp) }
@@ -229,6 +232,7 @@ fun GroupPopoverHost(vm: AppVm) {
                         }
                     }
                     }
+                    if (nameW != null) Spacer(Modifier.weight(1f))
                     SpacerW(8.dp)
                     // 延迟胶囊贴着当前矩形的右边走；小卡片没有它，所以随展开淡入
                     Box(Modifier.graphicsLayer {
