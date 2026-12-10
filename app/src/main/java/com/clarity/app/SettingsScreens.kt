@@ -457,9 +457,10 @@ fun SmartScreen(vm: AppVm, onBack: () -> Unit) {
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).pulseAlpha(vm.removingSsid == n, 0.25f, 900, rest = 0.4f).enterRise(0, Motion.BASE, 6.dp).padding(start = Dim.RowPadH, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(n, Modifier.weight(1f, fill = false), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (n == s.ssid) { SpacerW(6.dp); Tag("当前", OrangeSoft, Orange) }
-                    Box(Modifier.weight(1f, fill = true))
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(n, Modifier.weight(1f, fill = false), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (n == s.ssid) { SpacerW(6.dp); Tag("当前", OrangeSoft, Orange) }
+                    }
                     Box(Modifier.size(36.dp).pressable(CircleShape, Color.Transparent, 0.9f, enabled = vm.removingSsid == null) { vm.ssidRemove(n) }, contentAlignment = Alignment.Center) {
                         Icon(Glyph.Close, "移除 $n", Modifier.size(15.dp), tint = Gray)
                     }
