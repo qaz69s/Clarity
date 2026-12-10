@@ -230,7 +230,7 @@ object Glyph {
     fun forTitle(t: String): ImageVector? = TITLE_ICONS.firstOrNull { t.contains(it.first, ignoreCase = true) }?.second
     private val TITLE_ICONS: List<Pair<String, ImageVector>> by lazy { listOf(
         "代理模式" to Shield, "分应用" to Apps, "代理范围" to Apps, "应用名单" to Apps,
-        "开机" to Power, "Wi‑Fi" to Wifi, "Wi-Fi" to Wifi, "config.yaml" to Code, "日志" to Terminal, "通用设置" to Sliders,
+        "开机" to Power, "Wi‑Fi" to Wifi, "Wi-Fi" to Wifi, "config.yaml" to Code, "编辑配置" to Code, "日志" to Terminal, "通用设置" to Sliders,
         "按模式调整" to Layers, "DNS 模式" to Server, "调整内容" to Doc, "DNS 劫持" to Server, "DNS 监听" to Server, "TUN" to Cpu,
         "port" to Plug, "端口" to Plug, "自检" to Activity, "代理 IPv6" to Globe, "局域网" to Lan, "共享网络" to Hotspot,
         "阻止" to Ban, "fwmark" to Tag, "routing-mark" to Tag, "路由表" to Table, "运行组" to Cpu,

@@ -85,6 +85,10 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
                 names.forEach { p -> SubCard(p, vm.subsExit) { subSheet = p } }
             }
         }
+        SpacerH(Dim.Gap)
+        SettingsCard {
+            NavRow("编辑配置", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
+        }
 
         // ---- 代理方式 ----
         SectionTitle("代理方式")
@@ -107,8 +111,6 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
             SwitchRow("开机自启", null, s["ENABLE"] != "0", mp != null && vm.modeBusy.isEmpty()) { vm.modeSave(mapOf("ENABLE" to if (it) "1" else "0"), "") }
             InsetDivider()
             NavRow("Wi‑Fi 智能启停", null, if (s["SMART"] == "on") "已启用" else "未启用") { open(Sub.Smart) }
-            InsetDivider()
-            NavRow("编辑 config.yaml", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
             InsetDivider()
             NavRow("日志与诊断") { open(Sub.Log) }
             InsetDivider()

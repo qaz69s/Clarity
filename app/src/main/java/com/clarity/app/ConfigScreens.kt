@@ -141,7 +141,7 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
     LaunchedEffect(vm.cfgSaving) { if (!vm.cfgSaving && vm.cfgError != null) shakeN++ }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = Dim.Page)) {
-        SubHeader("config.yaml", { if (dirty) sheet = "leave" else onBack() })
+        SubHeader("编辑配置", { if (dirty) sheet = "leave" else onBack() })
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("添加订阅", enabled = !readOnly) { sheet = "sub" }
             Pill("备份/回滚") { vm.loadBackups(); sheet = "backups" }
