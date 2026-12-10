@@ -2,6 +2,7 @@ package com.clarity.app
 
 import android.content.Context
 import android.content.pm.PackageManager
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 连接 → 应用名。
@@ -11,10 +12,11 @@ import android.content.pm.PackageManager
  */
 object ConnApps {
     /** 连接 id → 应用名（查不到记空串，避免反复查） */
-    private val byConn = HashMap<String, String>()
-    private val uidLabel = HashMap<Int, String>()
-    private var uidPkgs: Map<Int, List<String>>? = null
-    private var lastScan = 0L
+    // UI 线程读、IO 线程写：用并发 Map
+    private val byConn = ConcurrentHashMap<String, String>()
+    private val uidLabel = ConcurrentHashMap<Int, String>()
+    @Volatile private var uidPkgs: Map<Int, List<String>>? = null
+    @Volatile private var lastScan = 0L
 
     fun of(c: Conn): String? = byConn[c.id]?.ifEmpty { null }
 
@@ -70,7 +72,7 @@ object ConnApps {
             uid == 1000 -> "Android 系统"
             else -> {
                 val pm = ctx.packageManager
-                val pkgs = pm.getPackagesForUid(uid)?.toList() ?: uidPkgs?.get(uid).orEmpty()
+                val pkgs = pm.getPackagesForUid(uid)?.toList() ?: (uidPkgs?.get(uid) ?: uidPkgs?.get(uid % 100000)).orEmpty()
                 val pkg = pkgs.firstOrNull()
                 if (pkg == null) "uid $uid"
                 else try {
