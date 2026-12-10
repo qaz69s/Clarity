@@ -347,6 +347,8 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
         ) {
             BottomBar(tab, Modifier) { tab = it }
         }
+        // 策略组浮层盖在底栏之上（压暗整屏）
+        GroupPopoverHost(vm)
         ToastHost(Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = Dim.Page, end = Dim.Page))
     }
 }

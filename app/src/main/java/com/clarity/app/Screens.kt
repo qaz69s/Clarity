@@ -54,6 +54,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -327,34 +330,9 @@ fun ProxiesScreen(vm: AppVm) {
         val shownGroups = vm.groups.filter { g -> ql.isEmpty() || g == vm.openGroup || g.lowercase().contains(ql) || vm.members(g, ql).isNotEmpty() }
         shownGroups.forEachIndexed { gi, g ->
             val p = vm.P[g] ?: return@forEachIndexed
-            val expanded = vm.openGroup == g
             item(key = "g:$g") {
-                GroupRow(vm, g, p, expanded, listItemMotion(fadeIn = false).padding(top = if (gi == 0) 0.dp else Dim.Gap)) { vm.toggleGroup(g) }
-            }
-            if (expanded) {
-                val list = vm.members(g, ql)
-                if (list.isEmpty()) {
-                    item(key = "e:$g") {
-                        Text(
-                            if (ql.isNotEmpty()) "没有匹配的节点" else "没有节点",
-                            listItemMotion().fillMaxWidth().clip(segmentShape(false, true)).background(Card).padding(Dim.RowPadH),
-                            color = Gray, fontSize = Type.Body,
-                        )
-                    }
-                }
-                val rows = list.chunked(2)
-                itemsIndexed(rows, key = { i, r -> "n:$g:$i:" + r.joinToString("\u0001") }) { i, r ->
-                    val last = i == rows.lastIndex
-                    // 手风琴展开：节点行淡入，下方策略组平滑下移（.ngrid.enter / v1.8.9 acc）
-                    Row(
-                        listItemMotion().fillMaxWidth().clip(segmentShape(false, last)).background(Card)
-                            .padding(start = 12.dp, end = 12.dp, top = if (i == 0) 10.dp else 4.dp, bottom = if (last) 12.dp else 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        r.forEach { n -> NodeCard(vm, g, n, p.testUrl, Modifier.weight(1f)) }
-                        if (r.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
+                // 点按：卡片变形为浮层面板（GroupPopover.kt），不再手风琴展开
+                GroupRow(vm, g, p, listItemMotion(fadeIn = false).padding(top = if (gi == 0) 0.dp else Dim.Gap)) { r -> PxPop.open(g, r, q) }
             }
         }
     }
@@ -376,35 +354,40 @@ fun ProxiesScreen(vm: AppVm) {
     }
 }
 
-/** 策略组一行：图标、名称、类型 · 当前选择、延迟、箭头；点按展开 */
+/** 策略组一行：图标、名称、类型 · 当前选择、延迟、箭头；点按打开浮层 */
 @Composable
-private fun GroupRow(vm: AppVm, g: String, p: Px, expanded: Boolean, modifier: Modifier, onToggle: () -> Unit) {
-    Column(modifier.fillMaxWidth().clip(segmentShape(true, !expanded)).background(Card)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(onClick = onToggle).padding(horizontal = Dim.RowPadH, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GroupIcon(g, p.icon, Dim.Badge)
-            SpacerW(12.dp)
-            Column(Modifier.weight(1f)) {
-                Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(p.type + " · " + (p.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            SpacerW(8.dp)
-            DelayPill(vm.delayOf(g))
-            SpacerW(6.dp)
-            // .gsec .chev：300ms ease-out 旋转 90°，展开时变强调色
-            val rot = animateFloatAsState(if (expanded) 90f else 0f, Motion.tween(300, Motion.EaseOut), label = "chev")
-            val chevTint = animateColorAsState(if (expanded) Orange else Gray, Motion.tween(200), label = "chevTint")
-            Icon(Glyph.Chevron, if (expanded) "收起" else "展开", Modifier.size(18.dp).graphicsLayer { rotationZ = rot.value }, tint = chevTint.value)
+private fun GroupRow(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (Rect) -> Unit) {
+    var rect by remember { mutableStateOf(Rect.Zero) }
+    val src = remember { MutableInteractionSource() }
+    // 浮层打开时原卡片让位（面板就是它「长大」后的样子）
+    val hidden = PxPop.group == g
+    Row(
+        modifier.fillMaxWidth()
+            .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; if (PxPop.group == g) PxPop.origin = b }
+            .graphicsLayer { alpha = if (hidden) 0f else 1f }
+            .pressScale(src, 0.97f)
+            .clip(segmentShape(true, true)).background(Card)
+            .heightIn(min = 62.dp)
+            .clickable(interactionSource = src, indication = LocalIndication.current) { onOpen(rect) }
+            .padding(horizontal = Dim.RowPadH, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GroupIcon(g, p.icon, Dim.Badge)
+        SpacerW(12.dp)
+        Column(Modifier.weight(1f)) {
+            Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.type + " · " + (p.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (expanded) Box(Modifier.padding(horizontal = Dim.RowPadH)) { Divider() }
+        SpacerW(8.dp)
+        DelayPill(vm.delayOf(g))
+        SpacerW(6.dp)
+        Icon(Glyph.Chevron, "展开", Modifier.size(18.dp), tint = Gray)
     }
 }
 
 /** 节点卡（2 列网格）：名称、类型、延迟；当前节点描边 */
 @Composable
-private fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: Modifier) {
+internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: Modifier) {
     val p = vm.P[n]
     val on = vm.P[g]?.now == n
     val pending = vm.pendingNode == n
