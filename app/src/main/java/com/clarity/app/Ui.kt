@@ -230,11 +230,12 @@ fun navClearance(): Dp = Dim.NavClear + WindowInsets.navigationBars.asPaddingVal
 // ---- layout pieces ----
 
 @Composable
-fun Header(overline: String?, title: String, action: (@Composable () -> Unit)? = null) {
+fun Header(overline: String?, title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (overline != null) Text(overline, color = Gray, fontSize = Type.Overline, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(title, color = Ink, fontSize = Type.PageTitle, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, Modifier.padding(top = 2.dp), color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (action != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { action() }
     }

@@ -83,7 +83,6 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
     val st = vm.status
     val running = st.running
     val upSec = st.uptime + (if (running && st.at > 0) (now - st.at) / 1000 else 0)
-    val overline = weekdayCn() + " · " + if (running) "运行中" else "未运行"
 
     // 内容块交错入场（.view>* riseIn）；未运行时卡片半透明，透明度 280ms 过渡
     val dim = animateFloatAsState(if (running) 1f else 0.55f, Motion.tween(Motion.BASE), label = "dim")
@@ -91,7 +90,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance()),
         spacing = Dim.Gap,
     ) {
-        Header(overline, "Clarity") {
+        Header(null, "Clarity", "基于 Concord 的代理") {
             RoundButton(Glyph.Doc, Card, Ink, desc = "运行日志", onClick = openLog)
             RoundButton(Glyph.Refresh, Solid, OnSolid, desc = "刷新") { vm.homeRefresh() }
         }
