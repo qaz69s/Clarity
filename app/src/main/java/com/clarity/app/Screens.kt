@@ -60,7 +60,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
         vm.loadCoreInfo()
         vm.refreshStatus(true)
     }
-    Polling(Repo.pollMs(1000)) { now = System.currentTimeMillis(); vm.homeTick() }
+    Polling(Api.pollMs(1000)) { now = System.currentTimeMillis(); vm.homeTick() }
 
     val st = vm.status
     val running = st.running
@@ -396,7 +396,7 @@ fun ConnsScreen(vm: AppVm) {
     var detail by remember { mutableStateOf<Conn?>(null) }
     var askKill by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    Polling(Repo.pollMs(1500)) { vm.pollConns() }
+    Polling(Api.pollMs(1000)) { vm.pollConns() }
 
     val list = vm.conns
     val counts = mapOf("all" to list.size, "proxy" to list.count { it.kind == "proxy" }, "direct" to list.count { it.kind == "direct" }, "reject" to list.count { it.kind == "reject" })

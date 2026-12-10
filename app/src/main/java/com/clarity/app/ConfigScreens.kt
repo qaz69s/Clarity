@@ -2,6 +2,7 @@ package com.clarity.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,29 +12,38 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -42,79 +52,59 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// ======================= 日志与诊断（log.js） =======================
+// ======================= 配置：订阅卡片、编辑器（Honk Box ConfigScreens 对应）=======================
 
-private val MOD_RE = Regex("^\\d{4}-\\d{2}-\\d{2} [\\d:]{8} \\[(INFO|WARN|ERROR)]")
+private fun gb(n: Long): String {
+    if (n >= 1073741824L) {
+        val g = n / 1073741824.0
+        val s = if (g >= 100) String.format(Locale.US, "%.0f", g) else String.format(Locale.US, if (g >= 10) "%.1f" else "%.2f", g).trimEnd('0').trimEnd('.')
+        return "$s GB"
+    }
+    return fmtBytes(n)
+}
 
+/** 订阅卡：名称 · 使用中 / 待机、流量进度、到期 · 更新时间 */
 @Composable
-fun LogScreen(vm: AppVm, onBack: () -> Unit) {
-    LaunchedEffect(Unit) { vm.setLevel(vm.logLevel) }
-    Polling(3000) { vm.pullLog() }
-    var askClear by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val atBottom by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 1
+internal fun SubCard(p: Provider, exitNode: String?, onClick: () -> Unit) {
+    val info = p.sub
+    val inUse = exitNode != null && p.proxies.any { it.name == exitNode }
+    val right = buildList {
+        if (info != null && info.expire > 0) add(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(info.expire * 1000)) + " 到期")
+        else if (info != null) add("长期")
+        agoUpdated(p.updatedAt).takeIf { it.isNotEmpty() }?.let { add(it) }
+    }.joinToString(" · ")
+    BentoCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(p.name, Modifier.weight(1f), color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (inUse) Tag("使用中", GreenSoft, Green) else Tag("待机")
         }
-    }
-    var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) follow = atBottom }
-    LaunchedEffect(vm.logLines.size) { if (follow && vm.logLines.isNotEmpty()) listState.scrollToItem(vm.logLines.size - 1) }
-
-    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = Dim.Page)) {
-        SubHeader("日志", onBack) { Pill("导出诊断") { vm.exportDiag() } }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("all" to "全部", "module" to "模块", "core" to "内核", "warn" to "警告及错误").forEach { (k, l) ->
-                val on = vm.logLevel == k
-                Text(
-                    l,
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Solid else Card)
-                        .clickable { if (!on) { vm.setLevel(k); follow = true; scope.launch { vm.pullLog() } } }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    color = if (on) OnSolid else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                )
+        SpacerH(10.dp)
+        if (info != null && info.total > 0) {
+            val used = info.upload + info.download
+            val pct = (used.toFloat() / info.total).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Beige)) {
+                Box(Modifier.fillMaxWidth(pct).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (pct > 0.9f) Red else Orange))
+            }
+            SpacerH(8.dp)
+            Row {
+                Text("已用 ${gb(used)} / ${gb(info.total)}", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
+                Text(right, color = Gray, fontSize = Type.Small, maxLines = 1)
+            }
+        } else {
+            Row {
+                Text("${p.proxies.size} 个节点" + if (p.vehicleType == "HTTP") "" else " · 本地", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
+                Text(right, color = Gray, fontSize = Type.Small, maxLines = 1)
             }
         }
-        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            BentoCard(Modifier.fillMaxSize(), padding = 0.dp) {
-                if (vm.logLines.isEmpty()) {
-                    Text("暂无日志", Modifier.padding(14.dp), color = Gray, fontSize = 12.sp)
-                } else {
-                    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(12.dp)) {
-                        itemsIndexed(vm.logLines) { _, ln ->
-                            val c = when {
-                                Regex("\\[ERROR]|level=(error|fatal)", RegexOption.IGNORE_CASE).containsMatchIn(ln) -> Red
-                                Regex("\\[WARN]|level=warn", RegexOption.IGNORE_CASE).containsMatchIn(ln) -> Amber
-                                MOD_RE.containsMatchIn(ln) -> Blue
-                                else -> Ink
-                            }
-                            Text(ln, color = c, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp))
-                        }
-                    }
-                }
-            }
-            if (!follow && !atBottom) {
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
-                    Pill("回到底部", primary = true) {
-                        follow = true
-                        scope.launch { if (vm.logLines.isNotEmpty()) listState.scrollToItem(vm.logLines.size - 1) }
-                    }
-                }
-            }
-        }
-        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
-        GhostButton("清空日志", Modifier.padding(bottom = Dim.Page)) { askClear = true }
-    }
-    if (askClear) {
-        ConfirmSheet("清空日志？", "将删除当前日志文件中的全部内容，已导出的诊断包不受影响。", "清空", danger = true, onDismiss = { askClear = false }) { vm.clearLog() }
     }
 }
 

@@ -1,8 +1,12 @@
 package com.clarity.app
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,24 +21,33 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,11 +57,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -61,9 +78,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 // ======================= 主题（取自 Honk Box，加深色 / 强调色） =======================
 
@@ -86,14 +112,14 @@ object ThemeState {
     )
 
     fun load() {
-        mode = Repo.pref("theme") ?: "system"
-        accent = Repo.pref("accent") ?: "orange"
-        motion = Repo.pref("motion") ?: "full"
+        mode = Prefs.get("theme") ?: "system"
+        accent = Prefs.get("accent") ?: "orange"
+        motion = Prefs.get("motion") ?: "full"
     }
 
-    fun setTheme(v: String) { mode = v; Repo.pref("theme", v) }
-    fun setAccentColor(v: String) { accent = v; Repo.pref("accent", v) }
-    fun setMotionTier(v: String) { motion = v; Repo.pref("motion", v) }
+    fun setTheme(v: String) { mode = v; Prefs.set("theme", v) }
+    fun setAccentColor(v: String) { accent = v; Prefs.set("accent", v) }
+    fun setMotionTier(v: String) { motion = v; Prefs.set("motion", v) }
     val animDuration get() = when (motion) { "off" -> 0; "lite" -> 140; else -> 260 }
 }
 
@@ -725,3 +751,210 @@ fun SpacerH(h: Dp) = Spacer(Modifier.height(h))
 
 @Composable
 fun SpacerW(w: Dp) = Spacer(Modifier.width(w))
+
+// ======================= 底部弹层 =======================
+/** 底部弹层（替代 web 的 sheet）：标题 + 可选说明 + 内容，内容可滚动 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(title: String, desc: String? = null, onDismiss: () -> Unit, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Cream) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
+                .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = Dim.Page).padding(bottom = 16.dp),
+        ) {
+            Text(title, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Black)
+            if (!desc.isNullOrEmpty()) {
+                SpacerH(4.dp)
+                Text(desc, color = Gray, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            SpacerH(12.dp)
+            content()
+        }
+    }
+}
+
+/** 选项弹层：opts = (value, label, desc) */
+@Composable
+fun PickSheet(title: String, opts: List<Triple<String, String, String?>>, selected: String?, desc: String? = null, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    Sheet(title, desc, onDismiss) {
+        SettingsCard {
+            opts.forEachIndexed { i, o ->
+                if (i > 0) InsetDivider()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = Dim.RowH).clickable {
+                        onDismiss()
+                        if (o.first != selected) onPick(o.first)
+                    }.padding(horizontal = Dim.RowPadH, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(o.second, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        if (!o.third.isNullOrEmpty()) Text(o.third!!, color = Gray, fontSize = Type.Small)
+                    }
+                    RadioDot(o.first == selected)
+                }
+            }
+        }
+    }
+}
+
+/** 数字输入弹层 */
+@Composable
+fun NumberSheet(title: String, value: Int, min: Int, max: Int, unit: String = "", desc: String? = null, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var text by remember { mutableStateOf(value.toString()) }
+    var err by remember { mutableStateOf<String?>(null) }
+    Sheet(title, desc, onDismiss) {
+        InputField(text, "$min–$max", keyboard = KeyboardType.Number) { text = it.filter { c -> c.isDigit() }.take(6) }
+        SpacerH(8.dp)
+        Text(err ?: ("范围 $min–$max" + if (unit.isNotEmpty()) " $unit" else ""), color = if (err != null) Red else Gray, fontSize = 12.sp)
+        SpacerH(12.dp)
+        PrimaryButton("保存") {
+            val n = text.toIntOrNull()
+            if (n == null || n < min || n > max) err = "请输入 $min–$max 之间的整数"
+            else { onDismiss(); onSave(n) }
+        }
+    }
+}
+
+/** 文本输入弹层（链接、fwmark…）；validate 返回错误文字，null 表示通过 */
+@Composable
+fun TextSheet(
+    title: String,
+    initial: String = "",
+    placeholder: String = "",
+    desc: String? = null,
+    okText: String = "保存",
+    busy: Boolean = false,
+    keyboard: KeyboardType = KeyboardType.Text,
+    message: String? = null,
+    validate: (String) -> String? = { null },
+    onDismiss: () -> Unit,
+    onOk: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    var err by remember { mutableStateOf<String?>(null) }
+    Sheet(title, desc, onDismiss) {
+        InputField(text, placeholder, keyboard = keyboard) { text = it; err = null }
+        val m = err ?: message
+        if (m != null) {
+            SpacerH(8.dp)
+            Text(m, color = if (err != null) Red else Gray, fontSize = 12.sp)
+        }
+        SpacerH(12.dp)
+        PrimaryButton(okText, busy = busy) {
+            val v = text.trim()
+            val e = validate(v)
+            if (e != null) err = e else onOk(v)
+        }
+    }
+}
+
+/** 确认弹层 */
+@Composable
+fun ConfirmSheet(title: String, desc: String, okText: String = "确定", danger: Boolean = false, onDismiss: () -> Unit, onOk: () -> Unit) {
+    Sheet(title, desc, onDismiss) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostButton("取消", Modifier.weight(1f)) { onDismiss() }
+            PrimaryButton(okText, Modifier.weight(1f), bg = if (danger) Red else Orange) { onDismiss(); onOk() }
+        }
+    }
+}
+
+/** 弹层里的一行键值（连接详情等） */
+@Composable
+fun KvRow(k: String, v: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Dim.RowPadH, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+        Text(k, Modifier.padding(end = 12.dp), color = Gray, fontSize = 13.sp)
+        Text(v, Modifier.weight(1f), color = Ink, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+/** 圆形勾选（应用名单等） */
+@Composable
+fun CheckDot(on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (on) Orange else Beige).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) Icon(Glyph.Check, null, Modifier.size(16.dp), tint = androidx.compose.ui.graphics.Color.White)
+    }
+}
+
+// ======================= 策略组图标 =======================
+/**
+ * 策略组图标（proxy-groups[].icon）：内存 + 磁盘缓存，一个 URL 只取一次。
+ * 先由 App 直接下载；失败时交给模块 icon.sh（curl / busybox wget）；都失败则 24 小时内不再尝试，显示首字。
+ * 不支持 SVG（BitmapFactory 解不了）→ 显示首字。
+ */
+object GroupIcons {
+    private val mem = ConcurrentHashMap<String, ImageBitmap>()
+    private val failed = ConcurrentHashMap<String, Long>()
+    private val slots = Semaphore(3)
+
+    fun peek(url: String): ImageBitmap? = mem[url]
+
+    private fun key(url: String) = MessageDigest.getInstance("MD5").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun decode(b: ByteArray?): ImageBitmap? = try {
+        b?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    } catch (_: Exception) { null }
+
+    suspend fun load(ctx: Context, url: String): ImageBitmap? {
+        mem[url]?.let { return it }
+        val dir = File(ctx.cacheDir, "icons").apply { mkdirs() }
+        val f = File(dir, key(url))
+        val failF = File(dir, key(url) + ".fail")
+        failed[url]?.let { if (System.currentTimeMillis() - it < 86_400_000L) return null }
+        return withContext(Dispatchers.IO) {
+            slots.withPermit {
+                mem[url]?.let { return@withPermit it }
+                if (failF.exists() && System.currentTimeMillis() - failF.lastModified() < 86_400_000L) { failed[url] = failF.lastModified(); return@withPermit null }
+                var bmp: ImageBitmap? = if (f.exists()) decode(f.readBytes()) else null
+                if (bmp == null) {
+                    var bytes: ByteArray? = null
+                    if (url.startsWith("data:image/")) {
+                        bytes = try { Base64.decode(url.substringAfter(","), Base64.DEFAULT) } catch (_: Exception) { null }
+                    } else if (url.startsWith("http://") || url.startsWith("https://")) {
+                        bytes = try { download(url) } catch (_: Exception) { null }
+                        if (decode(bytes) == null) bytes = try { Root.iconData(url) } catch (_: Exception) { null }
+                    }
+                    bmp = decode(bytes)
+                    if (bmp != null && bytes != null && !url.startsWith("data:")) try { f.writeBytes(bytes) } catch (_: Exception) { }
+                }
+                if (bmp != null) mem[url] = bmp
+                else { failed[url] = System.currentTimeMillis(); try { failF.writeText("") } catch (_: Exception) { } }
+                bmp
+            }
+        }
+    }
+
+    private fun download(url: String): ByteArray? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        return try {
+            c.connectTimeout = 5000
+            c.readTimeout = 8000
+            c.instanceFollowRedirects = true
+            if (c.responseCode !in 200..299) null else c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+}
+
+/** 策略组图标；没有 / 加载失败时显示首字（与 web 相同） */
+@Composable
+fun GroupIcon(name: String, url: String?, size: Dp) {
+    val ctx = LocalContext.current
+    val valid = url != null && Regex("^(https?:|data:image/)").containsMatchIn(url)
+    val bmp by produceState(if (valid) GroupIcons.peek(url!!) else null, url) {
+        if (valid && value == null) value = GroupIcons.load(ctx, url!!)
+    }
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Beige), contentAlignment = Alignment.Center) {
+        val b = bmp
+        if (b != null) Image(b, null, Modifier.size(size * 0.72f), contentScale = ContentScale.Fit)
+        else Text(
+            (name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").take(1).ifEmpty { "?" }).uppercase(),
+            color = Muted, fontWeight = FontWeight.Black, fontSize = (size.value * 0.38f).sp,
+        )
+    }
+}

@@ -14,10 +14,11 @@ val moduleVersionCode: Int = moduleProp.getProperty("versionCode").trim().toInt(
 // 7 = 原生 Jetpack Compose 界面（替换 WebView）
 val appUiRev: Int = 7
 
-val genAssets = layout.buildDirectory.dir("generated/clarityAssets")
+// 用固定目录（AGP 9 不允许往 SourceSet 里加 Provider）
+val genAssets: File = layout.buildDirectory.dir("generated/clarityAssets").get().asFile
 
 // 把整个模块打成 zip 放进 assets（App 内一键安装/更新模块用）
-val packModule by tasks.registering(Zip::class) {
+val packModule = tasks.register<Zip>("packModule") {
     from(moduleDir) { exclude("webroot/cache/**") }
     archiveFileName.set("module.zip")
     destinationDirectory.set(genAssets)
@@ -25,7 +26,7 @@ val packModule by tasks.registering(Zip::class) {
     isReproducibleFileOrder = true
 }
 // 界面已改为原生 Compose，不再把 webroot 复制进 assets（webroot 仍随模块 zip 打包，供 KernelSU WebUI 使用）
-val clarityAssets by tasks.registering {
+val clarityAssets = tasks.register("clarityAssets") {
     dependsOn(packModule)
 }
 

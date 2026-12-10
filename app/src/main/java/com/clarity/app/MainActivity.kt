@@ -76,7 +76,7 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Repo.init(applicationContext)
+        Prefs.init(applicationContext)
         ThemeState.load()
         applyBars(ThemeState.dark)
         setContent { ClarityRoot(this) }
@@ -170,7 +170,7 @@ private fun ClarityRoot(act: MainActivity) {
             }
             when (val b = boot) {
                 is Boot.Ready -> {
-                    LaunchedEffect(Unit) { Repo.warmup() }
+                    LaunchedEffect(Unit) { Root.warmup() }
                     ClarityApp(act)
                 }
                 is Boot.Splash -> Splash(b.msg)
@@ -267,27 +267,19 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
     BackHandler(enabled = stack.isEmpty() && tab != Tab.Home) { tab = Tab.Home }
 
     Box(Modifier.fillMaxSize().background(Cream).statusBarsPadding()) {
+        // 与 Honk Box 相同：子页面整页替换标签页，底栏只在标签页显示
         val sub = stack.lastOrNull()
-        val dur = ThemeState.animDuration
-        AnimatedContent(
-            targetState = sub to tab,
-            transitionSpec = { fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2)) },
-            label = "page",
-        ) { (s, t) ->
-            Box(Modifier.fillMaxSize()) {
-                when (s) {
-                    Sub.Mode -> ModeScreen(vm, focusApps) { back() }
-                    Sub.Smart -> SmartScreen(vm) { back() }
-                    Sub.More -> MoreScreen(vm, openSub = { open(it) }, openUrl = { act.openUrl(it) }) { back() }
-                    Sub.Log -> LogScreen(vm) { back() }
-                    Sub.Editor -> EditorScreen(vm) { back() }
-                    null -> when (t) {
-                        Tab.Home -> HomeScreen(vm, openLog = { open(Sub.Log) }, openProxies = { tab = Tab.Proxies })
-                        Tab.Proxies -> ProxiesScreen(vm)
-                        Tab.Conns -> ConnsScreen(vm)
-                        Tab.Settings -> SettingsScreen(vm, open = { open(it) }, openModeApps = { focusApps = true; open(Sub.Mode) })
-                    }
-                }
+        when (sub) {
+            Sub.Mode -> ModeScreen(vm, focusApps) { back() }
+            Sub.Smart -> SmartScreen(vm) { back() }
+            Sub.More -> MoreScreen(vm, openSub = { open(it) }, openUrl = { act.openUrl(it) }) { back() }
+            Sub.Log -> LogsScreen(vm) { back() }
+            Sub.Editor -> EditorScreen(vm) { back() }
+            null -> when (tab) {
+                Tab.Home -> HomeScreen(vm, openLog = { open(Sub.Log) }, openProxies = { tab = Tab.Proxies })
+                Tab.Proxies -> ProxiesScreen(vm)
+                Tab.Conns -> ConnsScreen(vm)
+                Tab.Settings -> SettingsScreen(vm, open = { open(it) }, openModeApps = { focusApps = true; open(Sub.Mode) })
             }
         }
         if (sub == null) BottomBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }

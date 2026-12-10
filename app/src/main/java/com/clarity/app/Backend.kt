@@ -20,55 +20,65 @@ import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * api.js 的 Kotlin 版：调用同样的模块脚本（经常驻 root shell 池 ShellPool），
- * 控制器请求直接走 HTTP（CtlProxy），失败时退回 ctl.sh。
- * 缓存语义与 api.js 一致：
- *  - 只读调用：并发相同命令合并、短 TTL 内存缓存；
- *  - "stale"：每条命令上一次的结果持久化（SharedPreferences），冷启动先用它秒开页面，后台再刷新；
- *  - 写操作：清空 TTL 缓存并使进行中的读作废（gen++），stale 保留。
+/*
+ * Backend（与 Honk Box 的 Backend.kt 同一结构）：
+ *  - Root：su（常驻 root shell 池 ShellPool）只做启停、配置 / settings 文件、模块脚本与安装更新；
+ *  - Api：直接用 HTTP 访问 concord 内核的 external-controller（Clash REST API）——状态、流量、节点、连接、出站模式、内核日志。
+ *  - Prefs：持久化缓存与界面偏好。
+ * 所有 I/O 都在 Dispatchers.IO 上，界面线程只读状态。
  */
-object Repo {
-    val MOD = ModuleManager.MOD_DIR
-    val SCRIPTS = "$MOD/scripts"
-    const val DATA = "/data/adb/mihomo-tun"
-    const val TEST_URL = "https://www.gstatic.com/generate_204"
 
-    private lateinit var prefs: SharedPreferences
-    private lateinit var cacheDir: File
+/** 持久化：上一次的结果（冷启动秒开）和界面偏好 */
+object Prefs {
+    lateinit var sp: SharedPreferences
+        private set
+    lateinit var cacheDir: File
+        private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun init(ctx: Context) {
-        if (::prefs.isInitialized) return
-        prefs = ctx.getSharedPreferences("clarity.repo", Context.MODE_PRIVATE)
+        if (::sp.isInitialized) return
+        sp = ctx.getSharedPreferences("clarity.repo", Context.MODE_PRIVATE)
         cacheDir = ctx.cacheDir
+        Root.restore()
+    }
+
+    fun get(k: String): String? = sp.getString("p.$k", null)
+    fun set(k: String, v: String) = sp.edit().putString("p.$k", v).apply()
+}
+
+/** su：模块脚本（与 api.js 调用的脚本相同） */
+object Root {
+    val MOD = ModuleManager.MOD_DIR
+    val SCRIPTS = "$MOD/scripts"
+    const val DATA = "/data/adb/mihomo-tun"
+    private val prefs get() = Prefs.sp
+    private val scope get() = Prefs.scope
+    private val cacheDir get() = Prefs.cacheDir
+
+    internal fun restore() {
         try {
             val o = JSONObject(prefs.getString("stale", "{}") ?: "{}")
             o.keys().forEach { k -> stale[k] = o.optString(k) }
         } catch (_: Exception) { }
-        ctlMode = prefs.getString("ctlMode", null)
         statusCache = prefs.getString("status", null)?.let { CoreStatus.from(parseObj(it)) }
         modeCache = prefs.getString("mode", null)?.let { ModePage.from(parseObj(it)) }
     }
 
-    /** 小型持久化键值（主题、节点页排序等界面偏好） */
-    fun pref(k: String): String? = prefs.getString("p.$k", null)
-    fun pref(k: String, v: String) = prefs.edit().putString("p.$k", v).apply()
-
-    // ------------------------------------------------------------ exec
-
-    data class R(val code: Int, val out: String, val err: String)
-
     private fun sh(cmd: String) = "sh $cmd"
     fun q(v: String) = RootShell.q(v)
 
-    // 页面读取最多 4 条并发（与 api.js 一致）；写操作不排队
+    // 页面读取最多 4 条并发；写操作不排队
     private val readSlots = Semaphore(4)
 
     private suspend fun raw(cmd: String, timeout: Long): R = withContext(Dispatchers.IO) {
         val r = ShellPool.run(cmd, timeout)
         R(r.code, r.out, r.err)
     }
+
+    data class R(val code: Int, val out: String, val err: String)
+
+
 
     private val cache = ConcurrentHashMap<String, Pair<Long, R>>()
     private val inflight = ConcurrentHashMap<String, Deferred<R>>()
@@ -133,7 +143,7 @@ object Repo {
     }
 
     /** 不缓存的读（日志、编辑器），不清状态缓存 */
-    private suspend fun rx(cmd: String, timeout: Long = 20_000): R = readSlots.withPermit { raw(cmd, timeout) }
+    internal suspend fun rx(cmd: String, timeout: Long = 20_000): R = readSlots.withPermit { raw(cmd, timeout) }
 
     // ------------------------------------------------------------ core / status
 
@@ -298,24 +308,38 @@ object Repo {
     suspend fun appsSave(pkgs: List<String>): JSONObject? =
         parseObj(exec(sh("$SCRIPTS/proxy.sh apps save " + pkgs.joinToString(" ") { q(it) } + " --json"), 30_000).out)
 
+    /** 策略组图标：模块下载（curl / busybox wget）后返回 base64 */
+    suspend fun iconData(url: String): ByteArray? {
+        val o = rx(sh("$SCRIPTS/icon.sh ${q(url)}"), 15_000)
+        val b = o.out.replace(Regex("\\s+"), "")
+        if (o.code != 0 || b.length < 16) return null
+        return try { Base64.decode(b, Base64.DEFAULT) } catch (_: Exception) { null }
+    }
+}
+
+/** 内核控制器（Clash REST API）：App 直接 HTTP 访问，不经 su */
+object Api {
+    const val TEST_URL = "https://www.gstatic.com/generate_204"
+    private val prefs get() = Prefs.sp
+    private val scope get() = Prefs.scope
+
     // ------------------------------------------------------------ controller (Clash REST API)
 
     data class Ctl(val raw: String, val secret: String)
 
     @Volatile private var ctl: Ctl? = null
-    /** "direct"（App 直连控制器）或 "shell"（ctl.sh 转发）；null = 尚未检测 */
+    /** "direct" = 控制器可达；"down" = 最近一次连不上；null = 尚未检测 */
     @Volatile var ctlMode: String? = null
         private set
-    @Volatile private var shellSince = 0L
 
     private fun normAddr(c: String) = c.replace(Regex("^0\\.0\\.0\\.0"), "127.0.0.1").replace(Regex("^\\[::]"), "127.0.0.1").replace(Regex("^:"), "127.0.0.1:")
 
     fun resetCtl() { ctl = null }
 
+    /** 控制器地址与 secret：取自 core.sh status（读 config.yaml），记住上次的值，冷启动不等脚本 */
     suspend fun ctlInfo(fresh: Boolean = false): Ctl {
         ctl?.let { if (!fresh) return it }
         if (!fresh) {
-            // 冷启动：先用上次保存的控制器地址，不等状态脚本
             val sv = prefs.getString("ctl", null)?.let { parseObj(it) }
             if (sv != null && sv.optString("raw").isNotEmpty()) {
                 val c = Ctl(sv.optString("raw"), sv.optString("secret"))
@@ -324,7 +348,7 @@ object Repo {
                 return c
             }
         }
-        val s = status(fresh)
+        val s = Root.status(fresh)
         if (s.controller.isEmpty()) throw Exception("未配置 external-controller")
         val c = Ctl(normAddr(s.controller), s.secret)
         ctl = c
@@ -340,7 +364,7 @@ object Repo {
 
     private val mcInflight = ConcurrentHashMap<String, Deferred<Any>>()
 
-    /** 控制器请求：先直连，传输失败就退回 ctl.sh；shell 模式下每 60 秒再试一次直连 */
+    /** 一次控制器请求（Dispatchers.IO）；相同的 GET 并发时合并成一次 */
     suspend fun mc(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 8000): Any {
         val key = if (method == "GET") path else null
         if (key != null) mcInflight[key]?.let { return it.await() }
@@ -363,39 +387,22 @@ object Repo {
 
     private suspend fun mcDo(method: String, path: String, body: JSONObject?, timeoutMs: Int): Any = withContext(Dispatchers.IO) {
         val c = ctlInfo()
-        val tryDirect = ctlMode != "shell" || System.currentTimeMillis() - shellSince > 60_000
-        if (tryDirect) {
-            try {
-                val r = CtlProxy.request(c.raw, method, path, body?.toString(), c.secret, timeoutMs)
-                setMode("direct")
-                val j = bodyJson(r.body)
-                if (!r.ok) throw HttpError(r.code, (j as? JSONObject)?.str("message") ?: "HTTP ${r.code}")
-                return@withContext j
-            } catch (e: CtlProxy.TransportException) {
-                if (e.message == "请求超时" && ctlMode == "direct") throw Exception("请求超时")
-                setMode("shell")
-            }
+        val r = try {
+            CtlProxy.request(c.raw, method, path, body?.toString(), c.secret, timeoutMs)
+        } catch (e: CtlProxy.TransportException) {
+            ctlMode = "down"
+            // 地址可能变了（改了配置）：下次重新读
+            if (e.message != "请求超时") ctl = null
+            throw Exception(e.message ?: "控制器不可达")
         }
-        viaShell(c, method, path, body, timeoutMs)
+        ctlMode = "direct"
+        val j = bodyJson(r.body)
+        if (!r.ok) throw HttpError(r.code, (j as? JSONObject)?.str("message") ?: "HTTP ${r.code}")
+        j
     }
 
-    private fun setMode(m: String) {
-        if (m == "shell" && ctlMode != "shell") shellSince = System.currentTimeMillis()
-        if (m == "shell" && ctlMode == "shell") shellSince = System.currentTimeMillis()
-        if (ctlMode != m) { ctlMode = m; prefs.edit().putString("ctlMode", m).apply() }
-    }
-
-    private suspend fun viaShell(c: Ctl, method: String, path: String, body: JSONObject?, timeoutMs: Int): Any {
-        val cmd = "CTL_ADDR=${q(c.raw)} CTL_SECRET=${q(c.secret)} " + sh("$SCRIPTS/ctl.sh $method ${q(path)}" + if (body != null) " " + q(body.toString()) else "")
-        val o = if (method == "GET") rx(cmd, maxOf(15_000L, timeoutMs.toLong())) else exec(cmd, maxOf(30_000L, timeoutMs.toLong()))
-        val out = o.out.trim()
-        val j: Any? = if (out.isEmpty()) JSONObject() else parseJson(out)
-        if (o.code != 0) throw Exception((j as? JSONObject)?.str("message") ?: out.take(120).ifEmpty { "控制器请求失败（${o.code}）" })
-        return j ?: throw Exception(out.take(120))
-    }
-
-    /** 实时页面的轮询间隔：脚本转发时每次都是一条 su 命令，放慢一些 */
-    fun pollMs(fast: Long) = if (ctlMode == "shell") maxOf(fast * 2, 3000) else fast
+    /** 实时页面的轮询间隔（直连 HTTP，开销很小） */
+    fun pollMs(fast: Long) = fast
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
@@ -488,15 +495,285 @@ object Repo {
     suspend fun memory(): Long? = withContext(Dispatchers.IO) {
         try {
             val c = ctlInfo()
-            if (ctlMode == "shell") null else CtlProxy.firstMemory(c.raw, c.secret)
+            CtlProxy.firstMemory(c.raw, c.secret)
         } catch (_: Exception) { null }
     }
 
-    /** 策略组图标：模块下载（curl / busybox wget）后返回 base64 */
-    suspend fun iconData(url: String): ByteArray? {
-        val o = rx(sh("$SCRIPTS/icon.sh ${q(url)}"), 15_000)
-        val b = o.out.replace(Regex("\\s+"), "")
-        if (o.code != 0 || b.length < 16) return null
-        return try { Base64.decode(b, Base64.DEFAULT) } catch (_: Exception) { null }
+
+    /** 内核版本（GET /version），也用来判断控制器是否可达 */
+    suspend fun version(): String? = try {
+        (mc("GET", "/version", null, 2500) as? JSONObject)?.str("version")
+    } catch (_: Exception) { null }
+
+    /** 内核日志：读 /logs 流 [ms] 毫秒，返回这段时间里的日志行（"[level] payload"） */
+    suspend fun engineLogs(level: String = "info", ms: Long = 2500): List<String> = withContext(Dispatchers.IO) {
+        val c = ctlInfo()
+        CtlProxy.streamLines(c.raw, "/logs?level=$level", c.secret, ms).mapNotNull { ln ->
+            val o = try { JSONObject(ln) } catch (_: Exception) { null } ?: return@mapNotNull null
+            "[" + o.optString("type").uppercase() + "] " + o.optString("payload")
+        }
     }
 }
+
+
+
+// ---- 解析模块脚本 / 控制器返回的 JSON（与 api.js 的字段一一对应） ----
+
+/** 取输出里第一个 {...} 或 [...]（容忍前后多余文字），等同 api.js parseJSON。 */
+fun parseJson(out: String?): Any? {
+    if (out.isNullOrBlank()) return null
+    val s = out.trim()
+    val a = s.indexOfFirst { it == '{' || it == '[' }
+    val b = s.indexOfLast { it == '}' || it == ']' }
+    if (a < 0 || b < a) return null
+    val sub = s.substring(a, b + 1)
+    return try {
+        if (sub[0] == '{') JSONObject(sub) else JSONArray(sub)
+    } catch (_: Exception) { null }
+}
+
+fun parseObj(out: String?): JSONObject? = parseJson(out) as? JSONObject
+fun parseArr(out: String?): JSONArray? = parseJson(out) as? JSONArray
+
+fun JSONObject.str(k: String): String? = if (has(k) && !isNull(k)) optString(k) else null
+fun JSONObject.strMap(): Map<String, String> = buildMap { keys().forEach { k -> put(k, optString(k)) } }
+fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
+fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+/** core.sh status --json */
+data class CoreStatus(
+    val running: Boolean = false,
+    val state: String = "unknown",
+    val mode: String = "",
+    val uptime: Long = 0,
+    val pid: Int = 0,
+    val version: String = "",
+    val rss: Long = 0,
+    val controller: String = "",
+    val secret: String = "",
+    val lastError: String = "",
+    /** true / false / null（尚未校验） */
+    val configValid: Boolean? = null,
+    /** 本地取到这份状态的时间，用来在两次读取之间本地累加运行时长 */
+    val at: Long = System.currentTimeMillis(),
+) {
+    companion object {
+        fun from(o: JSONObject?): CoreStatus {
+            if (o == null) return CoreStatus()
+            return CoreStatus(
+                running = o.optBoolean("running", false),
+                state = o.optString("state", "unknown"),
+                mode = o.optString("mode", ""),
+                uptime = o.optLong("uptime", 0),
+                pid = o.optInt("pid", 0),
+                version = o.optString("version", ""),
+                rss = o.optLong("rss", 0),
+                controller = o.optString("controller", ""),
+                secret = o.optString("secret", ""),
+                lastError = o.optString("last_error", ""),
+                configValid = if (o.has("config_valid") && !o.isNull("config_valid")) o.optBoolean("config_valid") else null,
+            )
+        }
+    }
+}
+
+/** ui.sh mode：settings + core + proxy + apps_count */
+data class ModePage(
+    val settings: Map<String, String> = emptyMap(),
+    val core: CoreStatus = CoreStatus(),
+    val proxy: JSONObject = JSONObject(),
+    val appsCount: Int = 0,
+    val applyError: String? = null,
+) {
+    val proxyOk get() = !(proxy.has("ok") && !proxy.optBoolean("ok", true))
+    val proxyMessage get() = proxy.str("message")
+    val proxyActive get() = proxy.optBoolean("active", false)
+
+    companion object {
+        fun from(o: JSONObject?): ModePage? {
+            if (o == null || !o.has("settings")) return null
+            return ModePage(
+                settings = o.optJSONObject("settings")?.strMap() ?: emptyMap(),
+                core = CoreStatus.from(o.optJSONObject("core")),
+                proxy = o.optJSONObject("proxy") ?: JSONObject(),
+                appsCount = o.optInt("apps_count", 0),
+                applyError = o.str("apply_error")?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+}
+
+/** 一次延迟记录（delay=0 表示超时） */
+data class Delay(val ms: Int, val time: String)
+
+private fun lastOf(hist: JSONArray?): Delay? {
+    if (hist == null || hist.length() == 0) return null
+    val x = hist.optJSONObject(hist.length() - 1) ?: return null
+    return Delay(x.optInt("delay", 0), x.optString("time", ""))
+}
+
+/** /proxies 里的一项：节点或策略组 */
+data class Px(
+    val name: String,
+    val type: String,
+    val now: String?,
+    val all: List<String>,
+    val testUrl: String?,
+    val hidden: Boolean,
+    val icon: String?,
+    val history: Delay?,
+    val extra: Map<String, Delay?>,
+) {
+    val isGroup get() = type in GROUP_TYPES
+
+    companion object {
+        val GROUP_TYPES = setOf("Selector", "URLTest", "Fallback", "LoadBalance", "Relay")
+        fun from(name: String, o: JSONObject): Px {
+            val ex = o.optJSONObject("extra")
+            val extra = buildMap<String, Delay?> { ex?.keys()?.forEach { u -> put(u, lastOf(ex.optJSONObject(u)?.optJSONArray("history"))) } }
+            return Px(
+                name = o.optString("name", name).ifEmpty { name },
+                type = o.optString("type", ""),
+                now = o.str("now")?.takeIf { it.isNotEmpty() },
+                all = o.optJSONArray("all").strings(),
+                testUrl = o.str("testUrl")?.takeIf { it.isNotEmpty() },
+                hidden = o.optBoolean("hidden", false),
+                icon = o.str("icon")?.takeIf { it.isNotEmpty() },
+                history = lastOf(o.optJSONArray("history")),
+                extra = extra,
+            )
+        }
+
+        fun mapFrom(j: JSONObject?): Map<String, Px> {
+            val p = j?.optJSONObject("proxies") ?: return emptyMap()
+            val m = LinkedHashMap<String, Px>()
+            p.keys().forEach { k -> p.optJSONObject(k)?.let { m[k] = from(k, it) } }
+            return m
+        }
+    }
+}
+
+data class SubInfo(val upload: Long, val download: Long, val total: Long, val expire: Long)
+
+/** /providers/proxies 里的一项 */
+data class Provider(
+    val name: String,
+    val vehicleType: String,
+    val updatedAt: String?,
+    val sub: SubInfo?,
+    val proxies: List<Px>,
+) {
+    companion object {
+        fun listFrom(j: JSONObject?): List<Provider> {
+            val pv = j?.optJSONObject("providers") ?: return emptyList()
+            return pv.keys().asSequence().mapNotNull { k ->
+                val x = pv.optJSONObject(k) ?: return@mapNotNull null
+                val si = x.optJSONObject("subscriptionInfo")
+                Provider(
+                    name = k,
+                    vehicleType = x.optString("vehicleType", ""),
+                    updatedAt = x.str("updatedAt"),
+                    sub = si?.let { SubInfo(it.optLong("Upload"), it.optLong("Download"), it.optLong("Total"), it.optLong("Expire")) },
+                    proxies = x.optJSONArray("proxies").objects().map { Px.from(it.optString("name"), it) },
+                )
+            }.toList()
+        }
+    }
+}
+
+/** /connections 里的一条连接 */
+data class Conn(
+    val id: String,
+    val upload: Long,
+    val download: Long,
+    val start: String,
+    val chains: List<String>,
+    val rule: String,
+    val rulePayload: String,
+    val host: String,
+    val sniffHost: String,
+    val dstIp: String,
+    val dstPort: String,
+    val srcIp: String,
+    val srcPort: String,
+    val type: String,
+    val network: String,
+    val process: String,
+    val processPath: String,
+    val uid: String,
+) {
+    /** proxy / direct / reject（按链路第一个出口） */
+    val kind: String
+        get() {
+            val out = chains.firstOrNull() ?: ""
+            return when {
+                out.startsWith("REJECT") -> "reject"
+                out == "DIRECT" -> "direct"
+                else -> "proxy"
+            }
+        }
+    val hostText get() = host.ifEmpty { sniffHost }.ifEmpty { dstIp.ifEmpty { "?" } + if (dstPort.isNotEmpty()) ":$dstPort" else "" }
+    val procText
+        get() = when {
+            process.isNotEmpty() -> process
+            processPath.isNotEmpty() -> processPath.substringAfterLast('/')
+            uid.isNotEmpty() -> "uid $uid"
+            else -> ""
+        }
+    val ruleText get() = if (rule.isEmpty()) "" else rule + if (rulePayload.isNotEmpty()) ",$rulePayload" else ""
+
+    companion object {
+        fun from(o: JSONObject): Conn {
+            val m = o.optJSONObject("metadata") ?: JSONObject()
+            fun ms(k: String) = if (m.has(k) && !m.isNull(k)) m.optString(k) else ""
+            return Conn(
+                id = o.optString("id"),
+                upload = o.optLong("upload"),
+                download = o.optLong("download"),
+                start = o.optString("start", ""),
+                chains = o.optJSONArray("chains").strings(),
+                rule = o.optString("rule", ""),
+                rulePayload = o.optString("rulePayload", ""),
+                host = ms("host"),
+                sniffHost = ms("sniffHost"),
+                dstIp = ms("destinationIP"),
+                dstPort = ms("destinationPort"),
+                srcIp = ms("sourceIP"),
+                srcPort = ms("sourcePort"),
+                type = ms("type"),
+                network = ms("network"),
+                process = ms("process"),
+                processPath = ms("processPath"),
+                uid = ms("uid"),
+            )
+        }
+    }
+}
+
+data class ConnSnapshot(val downTotal: Long, val upTotal: Long, val memory: Long, val conns: List<Conn>)
+
+/** smart.sh status --json */
+data class SmartStatus(
+    val net: String? = null,
+    val ssid: String? = null,
+    val inList: Boolean = false,
+    val would: String? = null,
+    val reason: String? = null,
+    val daemon: Boolean? = null,
+) {
+    companion object {
+        fun from(o: JSONObject?): SmartStatus = if (o == null) SmartStatus() else SmartStatus(
+            net = o.str("net")?.takeIf { it.isNotEmpty() },
+            ssid = o.str("ssid")?.takeIf { it.isNotEmpty() },
+            inList = o.optBoolean("in_list", false),
+            would = o.str("would"),
+            reason = o.str("reason")?.takeIf { it.isNotEmpty() },
+            daemon = if (o.has("daemon") && !o.isNull("daemon")) o.optBoolean("daemon") else null,
+        )
+    }
+}
+
+data class Backup(val id: String, val size: Long, val time: String)
+data class SelfTestItem(val k: String, val v: String, val lv: String)
+data class AppPkg(val pkg: String, var sel: Boolean)
+data class LogChunk(val offset: Long, val lines: List<String>)

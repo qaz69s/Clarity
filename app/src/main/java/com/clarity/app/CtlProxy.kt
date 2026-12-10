@@ -94,6 +94,32 @@ object CtlProxy {
         }
     }
 
+    /** 读一个流式接口（/logs）[ms] 毫秒，返回期间收到的每一行 */
+    fun streamLines(hostPort: String, path: String, secret: String?, ms: Long): List<String> {
+        if (!isLocal(hostPort)) return emptyList()
+        val out = ArrayList<String>()
+        var c: HttpURLConnection? = null
+        try {
+            c = URL("http://$hostPort$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+            c.connectTimeout = 2000
+            c.readTimeout = ms.toInt().coerceAtLeast(500)
+            if (!secret.isNullOrEmpty()) c.setRequestProperty("Authorization", "Bearer $secret")
+            if (c.responseCode !in 200..299) return out
+            val deadline = System.currentTimeMillis() + ms
+            val ins = c.inputStream
+            val line = ByteArrayOutputStream()
+            while (System.currentTimeMillis() < deadline) {
+                val b = try { ins.read() } catch (_: java.net.SocketTimeoutException) { break }
+                if (b < 0) break
+                if (b == '\n'.code) { if (line.size() > 0) out.add(line.toString("UTF-8")); line.reset() } else line.write(b)
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { c?.disconnect() } catch (_: Exception) { }
+        }
+        return out
+    }
+
     /** HttpURLConnection 不认 PATCH：先正常设置，不行就反射写 method 字段。 */
     private fun setMethod(c: HttpURLConnection, m: String) {
         try { c.requestMethod = m; return } catch (_: Exception) { }

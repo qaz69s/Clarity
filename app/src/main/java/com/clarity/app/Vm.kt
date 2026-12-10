@@ -26,7 +26,7 @@ data class ExitInfo(val name: String, val badge: String, val badgeKey: String?, 
 class AppVm(app: Application) : AndroidViewModel(app) {
 
     init {
-        Repo.init(app)
+        Prefs.init(app)
     }
 
     var toast by mutableStateOf<String?>(null)
@@ -35,7 +35,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     // ======================= 状态 / 概览 =======================
 
-    var status by mutableStateOf(Repo.statusCache ?: CoreStatus(at = 0))
+    var status by mutableStateOf(Root.statusCache ?: CoreStatus(at = 0))
     var statusError by mutableStateOf<String?>(null)
     var powerBusy by mutableStateOf<String?>(null)
     var coreInstalled by mutableStateOf<Boolean?>(null)
@@ -64,7 +64,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     suspend fun refreshStatus(fresh: Boolean = false) {
         try {
-            val s = Repo.status(fresh)
+            val s = Root.status(fresh)
             statusError = null
             if (powerBusy == null) applyStatus(s)
         } catch (e: Exception) {
@@ -105,7 +105,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (!running || powerBusy != null || trBusy) return
         trBusy = true
         try {
-            val c = Repo.connections()
+            val c = Api.connections()
             trFail = 0
             if (!running) return
             val now = System.currentTimeMillis()
@@ -125,7 +125,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             exitError = null
             if (now - memAt > 5000) {
                 memAt = now
-                viewModelScope.launch { Repo.memory()?.let { if (running) memBytes = it } }
+                viewModelScope.launch { Api.memory()?.let { if (running) memBytes = it } }
             }
         } catch (e: Exception) {
             if (++trFail >= 2 && running) exitError = "无法连接控制器：" + err(e)
@@ -141,14 +141,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val s = if (on) {
-                    Repo.start()
+                    Root.start()
                     waitReady(20)
                 } else {
-                    Repo.stop()
-                    Repo.status(true)
+                    Root.stop()
+                    Root.status(true)
                 }
                 powerBusy = null
-                Repo.resetCtl()
+                Api.resetCtl()
                 applyStatus(s)
                 if (on) {
                     if (s.running) { say("已启动"); loadExit() } else say(s.lastError.ifBlank { "启动失败，见日志" })
@@ -164,7 +164,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private suspend fun waitReady(max: Int): CoreStatus {
         var n = 0
         while (true) {
-            val s = try { Repo.status(true) } catch (_: Exception) { null }
+            val s = try { Root.status(true) } catch (_: Exception) { null }
             if (s != null && (s.running || s.lastError.isNotBlank() || n >= max)) return s
             if (s == null && n >= max) return CoreStatus()
             n++
@@ -177,18 +177,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val prev = runMode
         runMode = m
         viewModelScope.launch {
-            try { Repo.setRunMode(m); loadExit() } catch (e: Exception) { runMode = prev; say("切换失败：" + err(e)) }
+            try { Api.setRunMode(m); loadExit() } catch (e: Exception) { runMode = prev; say("切换失败：" + err(e)) }
         }
     }
 
-    fun loadCoreInfo() = viewModelScope.launch { try { coreInstalled = Repo.coreInstalled() } catch (_: Exception) { } }
+    fun loadCoreInfo() = viewModelScope.launch { try { coreInstalled = Root.coreInstalled() } catch (_: Exception) { } }
 
     fun downloadCore() {
         if (coreDownloading) return
         coreDownloading = true
         viewModelScope.launch {
             try {
-                val r = Repo.updateCore()
+                val r = Root.updateCore()
                 if (r?.optString("status") == "ok") { say("内核已安装"); coreInstalled = true; refreshStatus(true) }
                 else say("下载失败，检查 CORE_URL / CORE_REPO / GH_PROXY")
             } catch (e: Exception) { say("下载超时：" + err(e)) }
@@ -203,9 +203,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val (cfg, px, pv) = listOf(
-                    async { Repo.configs() },
-                    async { Repo.proxies() },
-                    async { try { Repo.providers() } catch (_: Exception) { JSONObject() } },
+                    async { Api.configs() },
+                    async { Api.proxies() },
+                    async { try { Api.providers() } catch (_: Exception) { JSONObject() } },
                 ).awaitAll()
                 applyExit(cfg, px, pv)
                 exitError = null
@@ -218,8 +218,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     private fun showCachedExit() {
-        val cc = Repo.cached("configs"); val cp = Repo.cached("proxies")
-        if (cc != null && cp != null && exit == null) try { applyExit(cc, cp, Repo.cached("providers") ?: JSONObject()) } catch (_: Exception) { }
+        val cc = Api.cached("configs"); val cp = Api.cached("proxies")
+        if (cc != null && cp != null && exit == null) try { applyExit(cc, cp, Api.cached("providers") ?: JSONObject()) } catch (_: Exception) { }
     }
 
     private fun mergedProxies(px: JSONObject, pv: JSONObject): LinkedHashMap<String, Px> {
@@ -268,21 +268,21 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var pxLoaded by mutableStateOf(false)
     /** 本次会话测得的延迟：name -> ms（0 = 超时） */
     val D = mutableStateMapOf<String, Int>()
-    var openGroup by mutableStateOf(Repo.pref("px.open"))
+    var openGroup by mutableStateOf(Prefs.get("px.open"))
     var testing by mutableStateOf(false)
     var pendingNode by mutableStateOf("")
-    var pxSort by mutableStateOf(Repo.pref("px.sort") ?: "default")
-    var hideTimeout by mutableStateOf(Repo.pref("px.hideTo") == "1")
-    var silentMin by mutableStateOf(Repo.pref("px.silent")?.toIntOrNull() ?: 10)
-    var lastTest by mutableStateOf(Repo.pref("px.lastTest")?.toLongOrNull() ?: 0L)
+    var pxSort by mutableStateOf(Prefs.get("px.sort") ?: "default")
+    var hideTimeout by mutableStateOf(Prefs.get("px.hideTo") == "1")
+    var silentMin by mutableStateOf(Prefs.get("px.silent")?.toIntOrNull() ?: 10)
+    var lastTest by mutableStateOf(Prefs.get("px.lastTest")?.toLongOrNull() ?: 0L)
     /** 每个组冻结的节点顺序：延迟变化不会让屏幕上的列表重排 */
     private val frozen = HashMap<String, List<String>>()
 
     fun showCachedProxies() {
         if (pxLoaded) return
-        val cp = Repo.cached("proxies") ?: return
+        val cp = Api.cached("proxies") ?: return
         if (cp.optJSONObject("proxies")?.length() ?: 0 == 0) return
-        try { applyProxies(cp, Repo.cached("configs") ?: JSONObject(), Repo.cached("providers") ?: JSONObject()) } catch (_: Exception) { }
+        try { applyProxies(cp, Api.cached("configs") ?: JSONObject(), Api.cached("providers") ?: JSONObject()) } catch (_: Exception) { }
     }
 
     private fun applyProxies(px: JSONObject, cfg: JSONObject, pv: JSONObject) {
@@ -309,14 +309,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         try {
             val (px, cfg, pv) = kotlinx.coroutines.coroutineScope {
                 listOf(
-                    async { Repo.proxies() },
-                    async { try { Repo.configs() } catch (_: Exception) { JSONObject() } },
-                    async { try { Repo.providers() } catch (_: Exception) { JSONObject() } },
+                    async { Api.proxies() },
+                    async { try { Api.configs() } catch (_: Exception) { JSONObject() } },
+                    async { try { Api.providers() } catch (_: Exception) { JSONObject() } },
                 ).awaitAll()
             }
             applyProxies(px, cfg, pv)
         } catch (e: Exception) {
-            val s = try { Repo.status() } catch (_: Exception) { null }
+            val s = try { Root.status() } catch (_: Exception) { null }
             if (s != null && !s.running) { pxStopped = true; if (!pxLoaded) pxError = "内核未运行" }
             else if (pxLoaded) say("节点刷新失败：" + err(e))
             else pxError = "无法读取节点：" + err(e)
@@ -361,10 +361,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         return list
     }
 
-    fun setSort(v: String) { pxSort = v; Repo.pref("px.sort", v); frozen.clear() }
-    fun setHideTo(v: Boolean) { hideTimeout = v; Repo.pref("px.hideTo", if (v) "1" else "0"); frozen.clear() }
-    fun setSilent(v: Int) { silentMin = v; Repo.pref("px.silent", v.toString()) }
-    fun toggleGroup(g: String) { openGroup = if (openGroup == g) "" else g; Repo.pref("px.open", openGroup ?: "") }
+    fun setSort(v: String) { pxSort = v; Prefs.set("px.sort", v); frozen.clear() }
+    fun setHideTo(v: Boolean) { hideTimeout = v; Prefs.set("px.hideTo", if (v) "1" else "0"); frozen.clear() }
+    fun setSilent(v: Int) { silentMin = v; Prefs.set("px.silent", v.toString()) }
+    fun toggleGroup(g: String) { openGroup = if (openGroup == g) "" else g; Prefs.set("px.open", openGroup ?: "") }
 
     val nodeCount: Int
         get() = P.values.count { !it.isGroup && it.type != "Direct" && !Regex("^(Reject|Pass|Compatible)").containsMatchIn(it.type) }
@@ -378,11 +378,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         pendingNode = n
         viewModelScope.launch {
             try {
-                Repo.selectProxy(g, n)
+                Api.selectProxy(g, n)
                 pendingNode = ""
                 // 已有连接还走旧路线：断开经过这个组的连接
                 launch {
-                    try { Repo.connections().conns.filter { g in it.chains }.forEach { c -> try { Repo.closeConn(c.id) } catch (_: Exception) { } } } catch (_: Exception) { }
+                    try { Api.connections().conns.filter { g in it.chains }.forEach { c -> try { Api.closeConn(c.id) } catch (_: Exception) { } } } catch (_: Exception) { }
                 }
                 loadProxies()
                 if (running) loadExit()
@@ -415,7 +415,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 while (true) {
                     val g = lock.withLock { jobs.removeFirstOrNull() } ?: return
                     try {
-                        val res = Repo.groupDelay(g, P[g]?.testUrl)
+                        val res = Api.groupDelay(g, P[g]?.testUrl)
                         P[g]?.all?.forEach { n ->
                             val p = P[n]
                             if (p != null && (p.isGroup || p.type == "Direct" || p.type.startsWith("Reject"))) return@forEach
@@ -428,7 +428,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             listOf(launch { worker() }, launch { worker() }).forEach { it.join() }
             testing = false
             lastTest = System.currentTimeMillis()
-            Repo.pref("px.lastTest", lastTest.toString())
+            Prefs.set("px.lastTest", lastTest.toString())
             val ok = D.values.count { it > 0 }
             if (!quiet) say(if (fail > 0 && fail == done) "测速失败，检查控制器" else "测速完成：$ok 个节点可用")
         }
@@ -449,7 +449,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if ((connsPaused && !force) || connBusy) return
         connBusy = true
         try {
-            val r = Repo.connections()
+            val r = Api.connections()
             val now = System.currentTimeMillis()
             val cur = HashMap<String, Pair<Long, Long>>()
             val sp = HashMap<String, Double>()
@@ -465,7 +465,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             connsMsg = null
             connsLoaded = true
         } catch (e: Exception) {
-            val s = try { Repo.status() } catch (_: Exception) { null }
+            val s = try { Root.status() } catch (_: Exception) { null }
             if (s != null && !s.running) { connsStopped = true; conns = emptyList() }
             else connsMsg = "无法读取连接：" + err(e)
             connsLoaded = true
@@ -475,16 +475,16 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeConn(id: String) = viewModelScope.launch {
-        try { Repo.closeConn(id); say("已断开"); pollConns(true) } catch (e: Exception) { say("操作失败：" + err(e)) }
+        try { Api.closeConn(id); say("已断开"); pollConns(true) } catch (e: Exception) { say("操作失败：" + err(e)) }
     }
 
     fun closeAllConns() = viewModelScope.launch {
-        try { Repo.closeAll(); say("已断开全部连接"); pollConns(true) } catch (e: Exception) { say("操作失败：" + err(e)) }
+        try { Api.closeAll(); say("已断开全部连接"); pollConns(true) } catch (e: Exception) { say("操作失败：" + err(e)) }
     }
 
     // ======================= 代理模式（ui.sh） =======================
 
-    var modePage by mutableStateOf(Repo.modeCache)
+    var modePage by mutableStateOf(Root.modeCache)
     var modeBusy by mutableStateOf("")
     var modeLoadError by mutableStateOf<String?>(null)
     private val modeLock = Mutex()
@@ -492,7 +492,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun loadMode() = viewModelScope.launch {
         try {
-            val d = Repo.uiMode()
+            val d = Root.uiMode()
             if (modeBusy.isEmpty() && d != null) modePage = d
             modeLoadError = null
         } catch (e: Exception) {
@@ -537,7 +537,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             if (how == "restart") "正在重启…" else if (how.isNotEmpty()) "应用中…" else "保存中…",
             kv,
             { if (modeRunning) "已应用" else "已保存，重启后生效" },
-        ) { Repo.uiSet(kv, how.ifEmpty { null }) }
+        ) { Root.uiSet(kv, how.ifEmpty { null }) }
     }
 
     fun modeSwitch(v: String) {
@@ -545,7 +545,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val name = MODES[v]?.first ?: v
         modeAct(if (wasRunning) "切换中…" else "保存中…", mapOf("PROXY_MODE" to v), {
             if (modeRunning) "已切换到 $name 模式" else if (wasRunning) "切换后内核未能启动，请查看日志" else "已切换到 $name 模式，重启后生效"
-        }) { Repo.uiSwitch(v) }
+        }) { Root.uiSwitch(v) }
     }
 
     var selfTest by mutableStateOf<List<SelfTestItem>?>(null)
@@ -554,7 +554,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         selfTest = null; selfTestMsg = "正在检查…"
         viewModelScope.launch {
             try {
-                val l = Repo.selfTest()
+                val l = Root.selfTest()
                 selfTest = l
                 selfTestMsg = if (l.isEmpty()) "未获得结果" else null
             } catch (e: Exception) { selfTestMsg = "检查失败：" + err(e) }
@@ -566,7 +566,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         diffText = "正在生成…"
         viewModelScope.launch {
             diffText = try {
-                val lines = Repo.overrideDiff().lines().filter { Regex("^[+-]").containsMatchIn(it) && !Regex("^(\\+\\+\\+|---)").containsMatchIn(it) }
+                val lines = Root.overrideDiff().lines().filter { Regex("^[+-]").containsMatchIn(it) && !Regex("^(\\+\\+\\+|---)").containsMatchIn(it) }
                 if (lines.isEmpty()) "无需调整，与 config.yaml 一致。" else lines.joinToString("\n")
             } catch (e: Exception) { "读取失败：" + err(e) }
         }
@@ -578,7 +578,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun loadApps() {
         apps = null; appsMsg = "正在读取已安装应用…"
         viewModelScope.launch {
-            try { apps = Repo.appsList(); appsMsg = null } catch (e: Exception) { appsMsg = "读取失败：" + err(e) }
+            try { apps = Root.appsList(); appsMsg = null } catch (e: Exception) { appsMsg = "读取失败：" + err(e) }
         }
     }
 
@@ -586,7 +586,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         appsSaving = true
         viewModelScope.launch {
             try {
-                Repo.appsSave(sel)
+                Root.appsSave(sel)
                 appsSaving = false
                 done()
                 modePage?.let { modePage = it.copy(appsCount = sel.size) }
@@ -609,11 +609,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun loadSmart() = viewModelScope.launch {
         try {
-            val (s, l) = kotlinx.coroutines.coroutineScope { async { Repo.readSettings() }.let { a -> val b = async { Repo.ssidList() }; a.await() to b.await() } }
+            val (s, l) = kotlinx.coroutines.coroutineScope { async { Root.readSettings() }.let { a -> val b = async { Root.ssidList() }; a.await() to b.await() } }
             settingsMap = s; ssids = l; settingsLoaded = true; smartError = null
             smartDetecting = true
-            launch { try { val x = Repo.smartStatus(true); if (x.net != null) smart = x } catch (_: Exception) { } }
-            try { smart = Repo.smartStatus(true, true) } catch (_: Exception) { }
+            launch { try { val x = Root.smartStatus(true); if (x.net != null) smart = x } catch (_: Exception) { } }
+            try { smart = Root.smartStatus(true, true) } catch (_: Exception) { }
             smartDetecting = false
         } catch (e: Exception) {
             if (!settingsLoaded) smartError = "加载失败：" + err(e)
@@ -621,7 +621,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun setSetting(kv: Map<String, String>): Boolean = try {
-        Repo.smartSet(kv)
+        Root.smartSet(kv)
         settingsMap = settingsMap + kv
         modePage?.let { modePage = it.copy(settings = it.settings + kv) }
         true
@@ -633,8 +633,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun refreshSmart() = viewModelScope.launch {
         try {
-            smart = Repo.smartStatus(true, true)
-            ssids = Repo.ssidList()
+            smart = Root.smartStatus(true, true)
+            ssids = Root.ssidList()
         } catch (_: Exception) { }
     }
 
@@ -642,7 +642,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (v.isEmpty()) { say("请输入 SSID"); return }
         if (v in ssids) { say("名单中已存在该 SSID"); return }
         viewModelScope.launch {
-            val r = try { Repo.ssidAdd(v) } catch (_: Exception) { null }
+            val r = try { Root.ssidAdd(v) } catch (_: Exception) { null }
             if (r?.optString("status") == "ok") { say("已添加 $v"); refreshSmart() } else say("添加失败")
         }
     }
@@ -651,7 +651,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (smart.net != "wifi") { say("当前未连接 Wi-Fi"); return }
         if (smart.ssid != null && smart.ssid in ssids) { say("当前网络已在名单中"); return }
         viewModelScope.launch {
-            val r = try { Repo.ssidAdd(null) } catch (_: Exception) { null }
+            val r = try { Root.ssidAdd(null) } catch (_: Exception) { null }
             if (r?.optString("status") == "ok") { say("已添加 " + (r.str("added") ?: "当前网络")); refreshSmart() }
             else say(r?.str("message") ?: "无法读取当前 Wi-Fi 名称")
         }
@@ -661,7 +661,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun ssidRemove(n: String) {
         removingSsid = n
         viewModelScope.launch {
-            try { Repo.ssidRemove(n); say("已移除 $n"); refreshSmart().join() } catch (_: Exception) { say("移除失败") }
+            try { Root.ssidRemove(n); say("已移除 $n"); refreshSmart().join() } catch (_: Exception) { say("移除失败") }
             removingSsid = null
         }
     }
@@ -675,11 +675,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun loadSubs() = viewModelScope.launch {
         try {
-            val s = Repo.status()
+            val s = Root.status()
             if (!s.running) { subsMsg = "内核未运行"; providers = null; return@launch }
-            Repo.cached("providers")?.let { if (providers == null) providers = Provider.listFrom(it) }
-            val pv = Repo.providers()
-            val px = try { Repo.proxies() } catch (_: Exception) { JSONObject() }
+            Api.cached("providers")?.let { if (providers == null) providers = Provider.listFrom(it) }
+            val pv = Api.providers()
+            val px = try { Api.proxies() } catch (_: Exception) { JSONObject() }
             val p = Px.mapFrom(px)
             val all = p["GLOBAL"]?.all ?: emptyList()
             var cur = all.firstOrNull { p[it]?.type == "Selector" }
@@ -696,7 +696,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun updateProvider(name: String, done: () -> Unit) {
         updatingProvider = name
         viewModelScope.launch {
-            try { Repo.updateProvider(name); say("订阅已更新"); done(); loadSubs() } catch (e: Exception) { say("更新失败：" + err(e)) }
+            try { Api.updateProvider(name); say("订阅已更新"); done(); loadSubs() } catch (e: Exception) { say("更新失败：" + err(e)) }
             updatingProvider = null
         }
     }
@@ -709,11 +709,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         importing = true
         viewModelScope.launch {
             try {
-                val r = Repo.configFetch(url)
+                val r = Root.configFetch(url)
                 if (r.optString("status") != "ok") { say(r.str("message") ?: "导入失败"); return@launch }
                 // config.sh fetch 只下载并校验（run/fetch.yaml），再走 save 才真正替换
-                val txt = Repo.configLoad(r.optString("path")).first
-                val s = Repo.configSave(txt, null)
+                val txt = Root.configLoad(r.optString("path")).first
+                val s = Root.configSave(txt, null)
                 if (s.optString("status") == "ok") { say("配置已更新，重启内核后生效"); done() }
                 else say(s.str("message") ?: s.str("error")?.takeLast(200) ?: "导入失败")
             } catch (e: Exception) { say("导入失败：" + err(e)) } finally { importing = false }
@@ -734,7 +734,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val label = if (kind == "core") "内核" else "GeoData"
         viewModelScope.launch {
             try {
-                val r = if (kind == "core") Repo.updateCore() else Repo.updateGeodata()
+                val r = if (kind == "core") Root.updateCore() else Root.updateGeodata()
                 val ok = r?.optString("status") == "ok"
                 say(
                     if (ok) label + "已更新" + (r?.str("message")?.takeIf { kind == "core" }?.let { "：" + it.replace(Regex("^core updated:\\s*"), "") } ?: "")
@@ -747,17 +747,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadMore() = viewModelScope.launch {
-        try { settingsMap = Repo.readSettings(); settingsLoaded = true } catch (_: Exception) { }
+        try { settingsMap = Root.readSettings(); settingsLoaded = true } catch (_: Exception) { }
         refreshStatus()
     }
 
     fun openPanel(open: (String) -> Unit) = viewModelScope.launch {
-        val r = try { Repo.panelOpen() } catch (_: Exception) { null }
+        val r = try { Root.panelOpen() } catch (_: Exception) { null }
         val url = r?.str("url")
         if (r?.optString("status") == "ok" && !url.isNullOrEmpty()) open(url) else say(r?.str("message") ?: "无法打开面板")
     }
 
-    val ctlModeText get() = when (Repo.ctlMode) { "direct" -> "直连"; "shell" -> "脚本转发"; else -> "未检测" }
+    val ctlModeText get() = when (Api.ctlMode) { "direct" -> "HTTP 直连"; "down" -> "不可达"; else -> "未检测" }
 
     // ======================= 日志 =======================
 
@@ -773,7 +773,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         logBusy = true
         val want = logLevel
         try {
-            val r = Repo.logTail(logOffset, want)
+            val r = Root.logTail(logOffset, want)
             if (want != logLevel) return
             if (r.offset < logOffset) logLines.clear()
             logOffset = r.offset
@@ -783,15 +783,40 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         } finally { logBusy = false }
     }
 
+    /** 内核日志：直接读控制器 /logs 流，每次收集 2.5 秒，保留最近 400 行 */
+    var engineLog by mutableStateOf("")
+    private val engineLines = ArrayDeque<String>()
+    private var engineBusy = false
+    suspend fun loadEngineLog() {
+        if (engineBusy) return
+        engineBusy = true
+        try {
+            val l = Api.engineLogs("info", 2500)
+            engineLines.addAll(l)
+            while (engineLines.size > 400) engineLines.removeFirst()
+            engineLog = if (engineLines.isEmpty()) (if (running) "（这段时间内核没有输出日志）" else "内核未运行") else engineLines.joinToString("\n")
+        } catch (e: Exception) {
+            if (engineLines.isEmpty()) engineLog = "无法连接控制器：" + err(e)
+        } finally { engineBusy = false }
+    }
+
+    /** 诊断页文字：连通性自检结果 */
+    val diagText: String
+        get() {
+            val l = selfTest ?: return selfTestMsg ?: ""
+            val mark = mapOf("ok" to "✓", "warn" to "!", "fail" to "✗")
+            return l.joinToString("\n") { (mark[it.lv] ?: "·") + " " + it.k + (if (it.v.isNotEmpty()) " — " + it.v else "") }
+        }
+
     fun clearLog() = viewModelScope.launch {
-        try { Repo.logClear(); logLines.clear(); logOffset = 0; say("日志已清空") } catch (e: Exception) { say("清空失败：" + err(e)) }
+        try { Root.logClear(); logLines.clear(); logOffset = 0; say("日志已清空") } catch (e: Exception) { say("清空失败：" + err(e)) }
     }
 
     fun exportDiag() {
         say("正在生成诊断信息…")
         viewModelScope.launch {
             try {
-                val r = Repo.diagExport()
+                val r = Root.diagExport()
                 val f = r?.str("file")
                 say(if (f != null) "诊断信息已导出至 $f（已隐去密钥与订阅链接）" else "导出失败")
             } catch (_: Exception) { say("导出超时") }
@@ -812,7 +837,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         cfgText = null; cfgLoadError = null; cfgError = null
         viewModelScope.launch {
             try {
-                val (t, m) = Repo.configLoad()
+                val (t, m) = Root.configLoad()
                 cfgText = t; cfgMd5 = m
             } catch (e: Exception) { cfgLoadError = "读取失败：" + err(e) }
         }
@@ -823,18 +848,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         cfgSaving = true; cfgError = null
         viewModelScope.launch {
             try {
-                val r = Repo.configSave(content, cfgMd5)
+                val r = Root.configSave(content, cfgMd5)
                 when (r.optString("status")) {
                     "ok" -> {
-                        try { cfgMd5 = Repo.configMd5() } catch (_: Exception) { }
+                        try { cfgMd5 = Root.configMd5() } catch (_: Exception) { }
                         onSaved()
                         if (!restart) say("配置已保存并通过校验")
                         else {
                             say("配置已保存，正在重启内核…")
                             cfgSaving = false
                             try {
-                                Repo.restart()
-                                val st = Repo.status(true)
+                                Root.restart()
+                                val st = Root.status(true)
                                 if (st.running) say("内核已按新配置运行")
                                 else { cfgError = "重启后内核未运行：" + st.lastError.ifBlank { "请查看日志" }; askRollback = true }
                             } catch (_: Exception) { cfgError = "重启超时，请查看日志" }
@@ -851,20 +876,20 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun rollbackLatest() = viewModelScope.launch {
-        val list = try { Repo.configBackups() } catch (_: Exception) { emptyList() }
+        val list = try { Root.configBackups() } catch (_: Exception) { emptyList() }
         val b = list.firstOrNull() ?: run { say("没有可用的备份"); return@launch }
-        val r = try { Repo.configRestore(b.id) } catch (_: Exception) { null }
+        val r = try { Root.configRestore(b.id) } catch (_: Exception) { null }
         if (r?.optString("status") != "ok") { say("回滚失败：" + (r?.str("error") ?: r?.str("message") ?: "")); return@launch }
         loadConfig()
-        launch { try { Repo.restart() } catch (_: Exception) { } }
+        launch { try { Root.restart() } catch (_: Exception) { } }
         say("已回滚到 ${b.id} 并重新启动")
     }
 
     var backups by mutableStateOf<List<Backup>?>(null)
-    fun loadBackups() { backups = null; viewModelScope.launch { backups = try { Repo.configBackups() } catch (_: Exception) { emptyList() } } }
+    fun loadBackups() { backups = null; viewModelScope.launch { backups = try { Root.configBackups() } catch (_: Exception) { emptyList() } } }
 
     fun restoreBackup(id: String, done: () -> Unit) = viewModelScope.launch {
-        val r = try { Repo.configRestore(id) } catch (_: Exception) { null }
+        val r = try { Root.configRestore(id) } catch (_: Exception) { null }
         if (r?.optString("status") == "ok") { say("已还原 $id"); done(); loadConfig() }
         else say("还原失败：" + (r?.str("error") ?: r?.str("message") ?: ""))
     }
@@ -877,9 +902,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         fetching = true; fetchMsg = "下载并校验中，最长约 1-2 分钟…"
         viewModelScope.launch {
             try {
-                val r = Repo.configFetch(url)
+                val r = Root.configFetch(url)
                 if (r.optString("status") != "ok") { fetchMsg = r.str("message") ?: "拉取失败"; return@launch }
-                val txt = Repo.configLoad(r.optString("path")).first
+                val txt = Root.configLoad(r.optString("path")).first
                 val valid = r.optBoolean("valid", false)
                 fetchMsg = null
                 onText(txt)

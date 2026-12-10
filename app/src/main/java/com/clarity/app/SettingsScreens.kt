@@ -1,8 +1,11 @@
 package com.clarity.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -25,9 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,10 +50,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val MODE_SHORT = mapOf("tun" to "TUN", "tproxy" to "TPROXY", "redirect" to "REDIRECT", "mixed" to "混合")
 
@@ -143,51 +152,6 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
 }
 
 private val DNSM = mapOf("config" to "沿用配置", "fake-ip" to "fake-ip", "redir-host" to "redir-host")
-
-private fun gb(n: Long): String {
-    if (n >= 1073741824L) {
-        val g = n / 1073741824.0
-        val s = if (g >= 100) String.format(Locale.US, "%.0f", g) else String.format(Locale.US, if (g >= 10) "%.1f" else "%.2f", g).trimEnd('0').trimEnd('.')
-        return "$s GB"
-    }
-    return fmtBytes(n)
-}
-
-/** 订阅卡：名称 · 使用中 / 待机、流量进度、到期 · 更新时间 */
-@Composable
-private fun SubCard(p: Provider, exitNode: String?, onClick: () -> Unit) {
-    val info = p.sub
-    val inUse = exitNode != null && p.proxies.any { it.name == exitNode }
-    val right = buildList {
-        if (info != null && info.expire > 0) add(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(info.expire * 1000)) + " 到期")
-        else if (info != null) add("长期")
-        agoUpdated(p.updatedAt).takeIf { it.isNotEmpty() }?.let { add(it) }
-    }.joinToString(" · ")
-    BentoCard(Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p.name, Modifier.weight(1f), color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (inUse) Tag("使用中", GreenSoft, Green) else Tag("待机")
-        }
-        SpacerH(10.dp)
-        if (info != null && info.total > 0) {
-            val used = info.upload + info.download
-            val pct = (used.toFloat() / info.total).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Beige)) {
-                Box(Modifier.fillMaxWidth(pct).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (pct > 0.9f) Red else Orange))
-            }
-            SpacerH(8.dp)
-            Row {
-                Text("已用 ${gb(used)} / ${gb(info.total)}", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
-                Text(right, color = Gray, fontSize = Type.Small, maxLines = 1)
-            }
-        } else {
-            Row {
-                Text("${p.proxies.size} 个节点" + if (p.vehicleType == "HTTP") "" else " · 本地", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
-                Text(right, color = Gray, fontSize = Type.Small, maxLines = 1)
-            }
-        }
-    }
-}
 
 // ======================= 代理模式（mode.js） =======================
 
@@ -609,7 +573,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
             InsetDivider()
             NavRow("控制器连接", "节点、连接页的数据通道", vm.ctlModeText)
             InsetDivider()
-            NavRow("数据目录", null, Repo.DATA, mono = true)
+            NavRow("数据目录", null, Root.DATA, mono = true)
             InsetDivider()
             NavRow("App 版本", null, BuildConfig.VERSION_NAME, mono = true)
             InsetDivider()
@@ -627,3 +591,73 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
 }
 
 private val MOT = listOf("full" to "标准", "lite" to "精简", "off" to "关闭")
+
+// ======================= 日志（Honk Box LogsScreen 同款：运行日志 / 内核日志 / 诊断） =======================
+
+@Composable
+fun LogsScreen(vm: AppVm, onBack: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var askClear by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.setLevel("all") }
+    Polling(3000) {
+        when (tab) {
+            0 -> vm.pullLog()
+            1 -> vm.loadEngineLog()
+        }
+    }
+    LaunchedEffect(tab) { if (tab == 2 && vm.selfTest == null) vm.runSelfTest() }
+    val text = when (tab) {
+        0 -> vm.logLines.joinToString("\n")
+        1 -> vm.engineLog
+        else -> vm.diagText
+    }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    // 日志跟随末尾；诊断从顶部读
+    LaunchedEffect(tab, text) { if (tab != 2) scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(tab) { if (tab == 2) scroll.scrollTo(0) }
+    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = Dim.Page)) {
+        SubHeader("日志", onBack) {
+            RoundButton(Glyph.Copy, Card, Ink, desc = "复制") {
+                if (text.isNotBlank()) {
+                    ctx.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText(listOf("运行日志", "内核日志", "诊断")[tab], text))
+                    vm.toast = "已复制"
+                }
+            }
+            RoundButton(Glyph.Refresh, Solid, OnSolid, busy = tab == 2 && vm.selfTest == null && vm.selfTestMsg == "正在检查…", desc = "刷新") {
+                when (tab) {
+                    0 -> scope.launch { vm.pullLog() }
+                    1 -> scope.launch { vm.loadEngineLog() }
+                    else -> vm.runSelfTest()
+                }
+            }
+        }
+        Segmented(listOf("运行日志", "内核日志", "诊断"), tab) { tab = it }
+        SpacerH(6.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (tab) {
+                    0 -> "模块脚本启停记录和 concord 输出（clarity.log）"
+                    1 -> "直接读取内核控制器 /logs（实时）"
+                    else -> "连通性自检：端口 · 规则 · 路由 · 命中（只读）"
+                },
+                Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            when (tab) {
+                0 -> Pill("清空") { askClear = true }
+                2 -> Pill("导出诊断") { vm.exportDiag() }
+            }
+        }
+        SpacerH(8.dp)
+        BentoCard(Modifier.fillMaxWidth().weight(1f).padding(bottom = Dim.Page), padding = 12.dp) {
+            Box(Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(rememberScrollState())) {
+                Text(text.ifEmpty { "读取中…" }, color = Ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp)
+            }
+        }
+    }
+    if (askClear) {
+        ConfirmSheet("清空日志？", "将删除当前日志文件中的全部内容，已导出的诊断包不受影响。", "清空", danger = true, onDismiss = { askClear = false }) { vm.clearLog() }
+    }
+}
