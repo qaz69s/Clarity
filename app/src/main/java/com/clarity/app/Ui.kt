@@ -190,6 +190,9 @@ object Glyph {
     val Warn = icon("warn", "M12 4l9 16H3z M12 10v4 M12 17h.01")
     val Wifi = icon("wifi", "M5 12.5a7 7 0 0 1 14 0 M2 9.5a11 11 0 0 1 20 0 M12 16.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8z")
     val Cell = icon("cell", "M6 18v-3 M10 18v-6 M14 18V9 M18 18V6")
+    val More = icon("more", "M5 12h.01 M12 12h.01 M19 12h.01", 3.2f)
+    val ListView = icon("listview", "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01", 2.2f)
+    val GridView = icon("gridview", "M4 4h6.5v6.5H4z M13.5 4H20v6.5h-6.5z M4 13.5h6.5V20H4z M13.5 13.5H20V20h-6.5z", 1.8f)
     val WifiOff = icon("wifioff", "M4 4l16 16 M8.5 12.5a5 5 0 0 1 6.9-.4 M5 9.5A10 10 0 0 1 9 7.3 M19 9.5a10 10 0 0 0-5.5-2.9 M12 16.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8z")
 }
 

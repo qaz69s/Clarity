@@ -257,6 +257,8 @@ fun ProxiesScreen(vm: AppVm) {
     var search by rememberSaveable { mutableStateOf(false) }
     var q by rememberSaveable { mutableStateOf("") }
     var filterSheet by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
     val listState = rememberLazyListState()
     var lastTouch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) lastTouch = System.currentTimeMillis() }
@@ -292,12 +294,18 @@ fun ProxiesScreen(vm: AppVm) {
         }
     }
 
+  Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Dim.Page, end = Dim.Page, bottom = navClearance())) {
         item(key = "header") {
             Header(sub, "节点") {
                 RoundButton(Glyph.Zap, Orange, Color.White, busy = vm.testing, desc = "测速", pulse = true) { vm.testAll(false) }
                 RoundButton(Glyph.Search, if (search) Solid else Card, if (search) OnSolid else Ink, desc = "搜索") { search = !search; if (!search) q = "" }
                 RoundButton(Glyph.Filter, Card, Ink, desc = "排序与筛选") { filterSheet = true }
+                // ··· 视图菜单：按钮本身溢出成玻璃菜单，打开时按钮让位
+                Box(
+                    Modifier.onGloballyPositioned { menuAnchor = it.boundsInRoot() }
+                        .graphicsLayer { alpha = if (menuOpen) 0f else 1f },
+                ) { RoundButton(Glyph.More, Card, Ink, desc = "视图") { menuOpen = true } }
             }
             Collapse(search) {
                 Column {
@@ -328,7 +336,19 @@ fun ProxiesScreen(vm: AppVm) {
             return@LazyColumn
         }
         val shownGroups = vm.groups.filter { g -> ql.isEmpty() || g == vm.openGroup || g.lowercase().contains(ql) || vm.members(g, ql).isNotEmpty() }
-        shownGroups.forEachIndexed { gi, g ->
+        if (PxView.mode == "small") {
+            // 小卡片：两列
+            val pairs = shownGroups.filter { vm.P[it] != null }.chunked(2)
+            itemsIndexed(pairs, key = { _, r -> "gs:" + r.joinToString("\u0001") }) { i, r ->
+                Row(
+                    listItemMotion(fadeIn = false).fillMaxWidth().padding(top = if (i == 0) 0.dp else Dim.Gap),
+                    horizontalArrangement = Arrangement.spacedBy(Dim.Gap),
+                ) {
+                    r.forEach { g -> GroupTile(vm, g, vm.P[g]!!, Modifier.weight(1f)) { rc -> PxPop.open(g, rc, q) } }
+                    if (r.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else shownGroups.forEachIndexed { gi, g ->
             val p = vm.P[g] ?: return@forEachIndexed
             item(key = "g:$g") {
                 // 点按：卡片变形为浮层面板（GroupPopover.kt），不再手风琴展开
@@ -336,6 +356,12 @@ fun ProxiesScreen(vm: AppVm) {
             }
         }
     }
+
+    MorphMenu(
+        open = menuOpen, anchor = menuAnchor, options = PxView.OPTIONS, selected = PxView.mode,
+        onDismiss = { menuOpen = false }, onPick = { PxView.set(it) },
+    )
+  }
 
     if (filterSheet) {
         Sheet("排序与筛选", onDismiss = { filterSheet = false }) {
