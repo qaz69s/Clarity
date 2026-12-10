@@ -1,6 +1,8 @@
 package com.clarity.app
 
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asAndroidBitmap
 
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -1017,6 +1019,30 @@ object GroupIcons {
 
     fun peek(url: String): ImageBitmap? = mem[url]
 
+    private val lightMap = ConcurrentHashMap<ImageBitmap, Boolean>()
+    /** 图标本身是不是浅色（白 / 浅灰图标在浅色卡片上看不见，需要压暗） */
+    fun isLight(b: ImageBitmap): Boolean = lightMap.getOrPut(b) {
+        try {
+            val a = b.asAndroidBitmap()
+            val step = maxOf(1, minOf(a.width, a.height) / 24)
+            var sum = 0.0; var n = 0
+            var y = 0
+            while (y < a.height) {
+                var x = 0
+                while (x < a.width) {
+                    val c = a.getPixel(x, y)
+                    if ((c ushr 24) > 96) {
+                        val r = (c shr 16) and 0xff; val g = (c shr 8) and 0xff; val bl = c and 0xff
+                        sum += 0.299 * r + 0.587 * g + 0.114 * bl; n++
+                    }
+                    x += step
+                }
+                y += step
+            }
+            n > 0 && sum / n > 185
+        } catch (_: Exception) { false }
+    }
+
     private fun key(url: String) = MessageDigest.getInstance("MD5").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
     private fun decode(b: ByteArray?): ImageBitmap? = try {
@@ -1085,7 +1111,17 @@ fun GroupIcon(name: String, url: String?, size: Dp) {
         val m = Modifier.size(size * inner).let { if (cached == null) it.enterRise(0, 220, 0.dp) else it }
         if (b != null) Image(
             b, null, m, contentScale = ContentScale.Fit,
-            colorFilter = if (style == "mono") ColorFilter.tint(Ink) else null,
+            colorFilter = when {
+                style == "mono" -> ColorFilter.tint(Ink)
+                // 浅色模式下的白色 / 浅灰图标：按比例压暗（保留明暗层次），否则在白卡片上看不见
+                !ThemeState.dark && GroupIcons.isLight(b) -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    0.32f, 0f, 0f, 0f, 0f,
+                    0f, 0.32f, 0f, 0f, 0f,
+                    0f, 0f, 0.32f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f,
+                )))
+                else -> null
+            },
         )
         else Text(
             (name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").take(1).ifEmpty { "?" }).uppercase(),
