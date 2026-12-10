@@ -31,14 +31,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -50,6 +53,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+
+/** 只露出左上角 w×h 的圆角矩形（随进度每帧换一个实例，graphicsLayer 会重算轮廓） */
+private data class PartShape(val w: Float, val h: Float, val r: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(0f, 0f, w.coerceAtLeast(0f), h.coerceAtLeast(0f), CornerRadius(r)))
+}
 
 /**
  * 策略组浮层（容器变形）：点按策略组卡片，卡片本身「长大」成浮在页面上的节点面板，背景压暗；
@@ -133,30 +142,29 @@ fun GroupPopoverHost(vm: AppVm) {
                 drawRoundRect(Color.Black.copy(alpha = 0.06f * sh), Offset(r.left, r.top + 10.dp.toPx() * sh), r.size, cr)
                 drawRoundRect(Color.Black.copy(alpha = 0.05f * sh), Offset(r.left, r.top + 3.dp.toPx() * sh), r.size, cr)
                 drawRoundRect(Card, r.topLeft, r.size, cr)
+                if (dark) drawRoundRect(Color.White.copy(alpha = 0.08f * sh), r.topLeft, r.size, cr, style = Stroke(1.dp.toPx()))
             },
         )
-        // 内容：按最终尺寸排版，只裁剪到当前插值矩形里，并随进度淡入
+        // 内容：按最终尺寸排版，整体跟着当前矩形的左上角走（右侧卡片向左长、下方卡片向上长），
+        // 并裁到当前矩形里；头部从第一帧就可见，所以不会出现空白卡片，也不会错位叠字
         Box(
             Modifier
                 .offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
                 .size(with(d) { target.width.toDp() }, with(d) { target.height.toDp() })
-                .pointerInput(Unit) { detectTapGestures { } }
-                .drawWithContent {
+                .graphicsLayer {
                     val t = prog.value
-                    val r = mixRect(src, target, t).translate(-target.topLeft)
-                    val path = Path().apply { addRoundRect(RoundRect(r, CornerRadius(mix(r0, r1, t.coerceIn(0f, 1f))))) }
-                    clipPath(path) { this@drawWithContent.drawContent() }
-                },
+                    val r = mixRect(src, target, t)
+                    translationX = r.left - target.left
+                    translationY = r.top - target.top
+                    shape = PartShape(r.width, r.height, mix(r0, r1, t.coerceIn(0f, 1f)))
+                    clip = true
+                }
+                .pointerInput(Unit) { detectTapGestures { } },
         ) {
             Column(Modifier.fillMaxSize()) {
                 // 头部：与原卡片同一位置起步，位移跟随面板顶端
                 Row(
                     Modifier.fillMaxWidth().height(68.dp)
-                        .graphicsLayer {
-                            val t = prog.value
-                            translationY = (src.top - target.top) * (1f - t)
-                            alpha = (t * 3f).coerceIn(0f, 1f)
-                        }
                         .padding(horizontal = Dim.RowPadH),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
