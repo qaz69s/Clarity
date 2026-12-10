@@ -166,11 +166,13 @@ fun GroupPopoverHost(vm: AppVm) {
         // 宿主在 statusBarsPadding 里面：往上多画一截，把状态栏也一起压暗（否则顶部一条是亮的）
         val sbPx = WindowInsets.statusBars.getTop(d).toFloat()
         Box(
+            // 不用 graphicsLayer(alpha)：半透明时会开离屏层并裁到自身边界，状态栏那截在动画中被裁掉（先亮后暗）。
+            // 直接把进度乘进颜色透明度里画。
             Modifier.fillMaxSize()
-                .graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }
                 .drawBehind {
                     val up = maxOf(sbPx, hostOff.y)
-                    drawRect(Color.Black.copy(alpha = if (dark) 0.5f else 0.26f), Offset(0f, -up), Size(size.width, size.height + up))
+                    val a = (if (dark) 0.5f else 0.26f) * prog.value.coerceIn(0f, 1f)
+                    drawRect(Color.Black.copy(alpha = a), Offset(0f, -up), Size(size.width, size.height + up))
                 }
                 .pointerInput(Unit) { detectTapGestures { PxPop.close() } },
         )
