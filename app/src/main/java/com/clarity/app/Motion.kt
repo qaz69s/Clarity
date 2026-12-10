@@ -3,12 +3,9 @@ package com.clarity.app
 import android.app.Activity
 import android.database.ContentObserver
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.FrameMetrics
-import android.view.Window
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition

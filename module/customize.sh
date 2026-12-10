@@ -75,7 +75,7 @@ set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 [ -f "$DATA_DIR/config/apps.list" ] || : > "$DATA_DIR/config/apps.list"
 
-# concord binary: not bundled. Keep a previously installed one on upgrade.
+# concord binary: CI bundles the latest upstream build into bin/. Fallback: keep a previously installed one.
 # (An old bin/mihomo is NOT carried over: this build runs Concord.)
 _OLD=/data/adb/modules/mihomo-tun/bin
 if [ -f "$MODPATH/bin/concord" ]; then

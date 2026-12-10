@@ -371,7 +371,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun setSort(v: String) { pxSort = v; Prefs.set("px.sort", v); frozen.clear() }
     fun setHideTo(v: Boolean) { hideTimeout = v; Prefs.set("px.hideTo", if (v) "1" else "0"); frozen.clear() }
     fun setSilent(v: Int) { silentMin = v; Prefs.set("px.silent", v.toString()) }
-    fun toggleGroup(g: String) { openGroup = if (openGroup == g) "" else g; Prefs.set("px.open", openGroup ?: "") }
 
     val nodeCount: Int
         get() = P.values.count { !it.isGroup && it.type != "Direct" && !Regex("^(Reject|Pass|Compatible)").containsMatchIn(it.type) }
@@ -516,7 +515,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    val modeSettings get() = modePage?.settings ?: emptyMap()
     val modeRunning get() = modePage?.core?.running ?: running
 
     /** 一次操作：先乐观更新页面，再用一条脚本调用完成；串行执行，快速连点不会乱序 */
@@ -751,7 +749,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     var importing by mutableStateOf(false)
-    var importMsg by mutableStateOf<String?>(null)
 
     /** 设置页「导入订阅配置」：下载 → 校验 → 替换 config.yaml（自动备份） */
     fun importConfig(url: String, done: () -> Unit) {
@@ -777,20 +774,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     // ======================= 通用设置 =======================
 
     var updating by mutableStateOf<String?>(null)
+    /** 更新 GeoData（内核随模块一起更新，不再单独热更新） */
     fun runUpdate(kind: String) {
         if (updating != null) return
         updating = kind
-        val label = if (kind == "core") "内核" else "GeoData"
         viewModelScope.launch {
             try {
-                val r = if (kind == "core") Root.updateCore() else Root.updateGeodata()
-                val ok = r?.optString("status") == "ok"
-                say(
-                    if (ok) label + "已更新" + (r?.str("message")?.takeIf { kind == "core" }?.let { "：" + it.replace(Regex("^core updated:\\s*"), "") } ?: "")
-                    else label + "更新失败：" + (r?.str("message") ?: "请查看日志"),
-                )
-                if (ok && kind == "core") refreshStatus(true)
-            } catch (e: Exception) { say(label + "更新超时：" + err(e)) }
+                val r = Root.updateGeodata()
+                say(if (r?.optString("status") == "ok") "GeoData 已更新" else "GeoData 更新失败：" + (r?.str("message") ?: "请查看日志"))
+            } catch (e: Exception) { say("GeoData 更新超时：" + err(e)) }
             updating = null
         }
     }
@@ -871,14 +863,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         try { settingsMap = Root.readSettings(); settingsLoaded = true } catch (_: Exception) { }
         refreshStatus()
     }
-
-    fun openPanel(open: (String) -> Unit) = viewModelScope.launch {
-        val r = try { Root.panelOpen() } catch (_: Exception) { null }
-        val url = r?.str("url")
-        if (r?.optString("status") == "ok" && !url.isNullOrEmpty()) open(url) else say(r?.str("message") ?: "无法打开面板")
-    }
-
-    val ctlModeText get() = when (Api.ctlMode) { "direct" -> "HTTP 直连"; "down" -> "不可达"; else -> "未检测" }
 
     // ======================= 日志 =======================
 
@@ -1018,25 +1002,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val r = try { Root.configRestore(id) } catch (_: Exception) { null }
         if (r?.optString("status") == "ok") { say("已还原 $id"); done(); loadConfig() }
         else say("还原失败：" + (r?.str("error") ?: r?.str("message") ?: ""))
-    }
-
-    var fetching by mutableStateOf(false)
-    var fetchMsg by mutableStateOf<String?>(null)
-
-    /** 编辑器「导入配置链接」：只把内容载入编辑器，不保存 */
-    fun fetchIntoEditor(url: String, onText: (String) -> Unit) {
-        fetching = true; fetchMsg = "下载并校验中，最长约 1-2 分钟…"
-        viewModelScope.launch {
-            try {
-                val r = Root.configFetch(url)
-                if (r.optString("status") != "ok") { fetchMsg = r.str("message") ?: "拉取失败"; return@launch }
-                val txt = Root.configLoad(r.optString("path")).first
-                val valid = r.optBoolean("valid", false)
-                fetchMsg = null
-                onText(txt)
-                say(if (valid) "配置已载入并通过校验，确认无误后保存" else "配置已载入，但未通过校验，请修改后再保存")
-            } catch (e: Exception) { fetchMsg = "出错：" + err(e) } finally { fetching = false }
-        }
     }
 
     companion object {

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.draw.drawBehind
@@ -17,7 +16,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,13 +24,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -62,7 +58,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,17 +118,6 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
         Text(if (running) "$ver · PID ${st.pid}" else ver, Modifier.fillMaxWidth().padding(top = 2.dp), color = Gray, fontSize = Type.Small, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
-
-@Composable
-private fun BigNumber(parts: Pair<String, String>) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(parts.first, Modifier.freshOnChange(parts.first, 0.4f), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
-        if (parts.second.isNotEmpty()) {
-            Text(" " + parts.second.trim(), color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
-        }
-    }
-}
-
 
 @Composable
 private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {

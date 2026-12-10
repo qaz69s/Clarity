@@ -78,8 +78,6 @@ object Root {
 
     data class R(val code: Int, val out: String, val err: String)
 
-
-
     private val cache = ConcurrentHashMap<String, Pair<Long, R>>()
     private val inflight = ConcurrentHashMap<String, Deferred<R>>()
     private val stale = ConcurrentHashMap<String, String>()
@@ -202,8 +200,6 @@ object Root {
         return m
     }
 
-    suspend fun writeSetting(k: String, v: String) = smartSet(mapOf(k to v))
-
     // ------------------------------------------------------------ logs / diag
 
     suspend fun logTail(since: Long, level: String): LogChunk {
@@ -289,8 +285,6 @@ object Root {
 
     suspend fun configRestore(id: String): JSONObject? = parseObj(exec(sh("$SCRIPTS/config.sh restore ${q(id)} --json"), 120_000).out)
 
-    suspend fun panelOpen(): JSONObject? = parseObj(rx(sh("$SCRIPTS/panel.sh open --json")).out)
-
     // ------------------------------------------------------------ mode page (ui.sh)
 
     @Volatile var modeCache: ModePage? = null
@@ -348,9 +342,6 @@ object Api {
     data class Ctl(val raw: String, val secret: String)
 
     @Volatile private var ctl: Ctl? = null
-    /** "direct" = 控制器可达；"down" = 最近一次连不上；null = 尚未检测 */
-    @Volatile var ctlMode: String? = null
-        private set
 
     private fun normAddr(c: String) = c.replace(Regex("^0\\.0\\.0\\.0"), "127.0.0.1").replace(Regex("^\\[::]"), "127.0.0.1").replace(Regex("^:"), "127.0.0.1:")
 
@@ -410,12 +401,10 @@ object Api {
         val r = try {
             CtlProxy.request(c.raw, method, path, body?.toString(), c.secret, timeoutMs)
         } catch (e: CtlProxy.TransportException) {
-            ctlMode = "down"
             // 地址可能变了（改了配置）：下次重新读
             if (e.message != "请求超时") ctl = null
             throw Exception(e.message ?: "控制器不可达")
         }
-        ctlMode = "direct"
         val j = bodyJson(r.body)
         if (!r.ok) throw HttpError(r.code, (j as? JSONObject)?.str("message") ?: "HTTP ${r.code}")
         j
@@ -498,9 +487,6 @@ object Api {
     suspend fun groupDelay(group: String, url: String?): JSONObject =
         mc("GET", "/group/${enc(group)}/delay?url=${enc(url ?: TEST_URL)}&timeout=5000", null, 30_000) as? JSONObject ?: JSONObject()
 
-    suspend fun proxyDelay(name: String, url: String?): JSONObject =
-        mc("GET", "/proxies/${enc(name)}/delay?url=${enc(url ?: TEST_URL)}&timeout=5000", null, 12_000) as? JSONObject ?: JSONObject()
-
     suspend fun connections(): ConnSnapshot {
         val j = mc("GET", "/connections", null, 4000) as? JSONObject ?: JSONObject()
         return ConnSnapshot(j.optLong("downloadTotal"), j.optLong("uploadTotal"), j.optLong("memory"), j.optJSONArray("connections").objects().map { Conn.from(it) })
@@ -519,7 +505,6 @@ object Api {
         } catch (_: Exception) { null }
     }
 
-
     /** 内核版本（GET /version），也用来判断控制器是否可达 */
     suspend fun version(): String? = try {
         (mc("GET", "/version", null, 2500) as? JSONObject)?.str("version")
@@ -534,8 +519,6 @@ object Api {
         }
     }
 }
-
-
 
 // ---- 解析模块脚本 / 控制器返回的 JSON（与 api.js 的字段一一对应） ----
 

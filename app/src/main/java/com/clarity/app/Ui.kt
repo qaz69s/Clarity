@@ -8,7 +8,6 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,7 +21,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,9 +66,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -97,7 +92,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -150,7 +144,6 @@ val Line: Color get() = pick(0xFFEFEAE2, 0xFF2F2B24)
 val Solid: Color get() = pick(0xFF1F1D1A, 0xFF3A352D)
 val Orange: Color get() = ThemeState.ACCENTS.firstOrNull { it.first == ThemeState.accent }?.second ?: Color(0xFFFF6B3D)
 val OrangeSoft: Color get() = Orange.copy(alpha = if (ThemeState.dark) 0.22f else 0.14f)
-val Blue: Color get() = pick(0xFF3B6FF5, 0xFF6E95FF)
 val Green: Color get() = pick(0xFF1E9E4A, 0xFF4ADE80)
 val GreenSoft: Color get() = pick(0xFFE2F5E8, 0xFF1D3527)
 val Amber: Color get() = pick(0xFFC98400, 0xFFE8B13A)
@@ -641,33 +634,6 @@ fun InputField(value: String, placeholder: String, modifier: Modifier = Modifier
     }
 }
 
-/** 实时速率柱状图：最新 [bars] 个下载速率样本，柱高平滑过渡 */
-@Composable
-fun SpeedBars(values: List<Double>, modifier: Modifier, bars: Int = 14) {
-    val data = values.takeLast(bars)
-    val max = maxOf(1024.0, data.maxOrNull() ?: 0.0)
-    val fracs = (0 until bars).map { i ->
-        val v = data.getOrNull(i - (bars - data.size))
-        if (v == null) 0.08f else maxOf(0.08f, (v / max).toFloat())
-    }
-    // .bars i：transform 700ms ease-out；动画值只在绘制阶段读取
-    val animated = fracs.mapIndexed { i, f -> animateFloatAsState(f, Motion.tween(700, Motion.EaseOut), label = "bar$i") }
-    val color = Blue
-    Canvas(modifier) {
-        val gap = 4.dp.toPx()
-        val w = (size.width - gap * (bars - 1)) / bars
-        for (i in 0 until bars) {
-            val h = size.height * animated[i].value
-            drawRoundRect(
-                color = if (fracs[i] <= 0.08f) color.copy(alpha = 0.22f) else color,
-                topLeft = Offset(i * (w + gap), size.height - h),
-                size = Size(w, h),
-                cornerRadius = CornerRadius(w / 2, w / 2),
-            )
-        }
-    }
-}
-
 // ---- 地区徽标（取自 Honk Box，叠加 Clarity 原来的地区词表） ----
 
 private val countryWords = listOf(
@@ -713,38 +679,6 @@ fun regionOf(name: String, type: String?): String {
     if (type == "Direct" || name == "DIRECT") return "直"
     countryOf(name)?.let { return it }
     return name.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fa5]"), "").take(2).uppercase(Locale.ROOT).ifEmpty { "?" }
-}
-
-private fun badgeColors(code: String?): Pair<Color, Color> {
-    val d = ThemeState.dark
-    fun c(l: Long, dk: Long) = Color(if (d) dk else l)
-    return when (code) {
-        "HK" -> c(0xFFFCEBB6, 0xFF3D3214) to c(0xFF8A6100, 0xFFF2C14E)
-        "JP" -> c(0xFFFCE1E6, 0xFF3D1C24) to c(0xFFC0264B, 0xFFF27A95)
-        "SG" -> c(0xFFE7E0FB, 0xFF2A2340) to c(0xFF5B3CC4, 0xFFB3A0F5)
-        "US" -> c(0xFFDFE9FC, 0xFF1C2A42) to c(0xFF2456C9, 0xFF8DB0F7)
-        "TW" -> c(0xFFEAF0CF, 0xFF2D3216) to c(0xFF5E6B12, 0xFFC5D46B)
-        "KR" -> c(0xFFDDF3F1, 0xFF173533) to c(0xFF13786E, 0xFF6FD3C8)
-        "GB", "DE", "FR", "NL" -> c(0xFFE3E8F3, 0xFF242B3A) to c(0xFF34466E, 0xFFA7B6D8)
-        "直" -> GreenSoft to Green
-        null -> c(0xFFECE8E1, 0xFF322E27) to c(0xFF6B665E, 0xFFC9C3B9)
-        else -> c(0xFFF3E6D8, 0xFF3A2E22) to c(0xFF8A5A2B, 0xFFE0B184)
-    }
-}
-
-@Composable
-fun CountryBadge(text: String, size: Dp = Dim.Badge, colorKey: String? = countryOf(text)) {
-    val (bg, fg) = badgeColors(colorKey)
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(bg), contentAlignment = Alignment.Center) {
-        Text(
-            text.take(3),
-            color = fg,
-            fontWeight = FontWeight.Black,
-            fontSize = (size.value * (if (text.length > 2) 0.28f else 0.34f)).sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-    }
 }
 
 // ---- 延迟：Clarity 语义（-1 = 直连，0 = 超时，null = 未测） ----
@@ -807,19 +741,6 @@ fun splitNum(s: String): Pair<String, String> {
     return m.groupValues[1] to m.groupValues[2]
 }
 
-fun weekdayCn(): String = arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")[Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1]
-
-/** 运行时长：天/时/分 */
-fun guardCn(sec0: Long): String {
-    val sec = sec0.coerceAtLeast(0)
-    val d = sec / 86400; val h = sec % 86400 / 3600; val m = sec % 3600 / 60
-    return when {
-        d > 0 -> "${d}天 ${h}时"
-        h > 0 -> "${h}时 ${m}分"
-        else -> "${m}分"
-    }
-}
-
 /** 订阅 updatedAt -> "x 分钟前更新" */
 fun agoUpdated(ts: String?): String {
     val t = parseIso(ts) ?: return ""
@@ -841,10 +762,6 @@ fun parseIso(ts: String?): Long? {
         try { java.time.Instant.parse(ts).toEpochMilli() } catch (_: Exception) { null }
     }
 }
-
-/** 节点名去掉 emoji（旗帜等）仅用于显示，API 仍用原名 */
-private val EMO = Regex("[\\x{1F1E6}-\\x{1F1FF}\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE0F}\\x{200D}\\x{20E3}\\x{E0020}-\\x{E007F}]")
-fun dname(n: String): String = n.replace(EMO, "").replace(Regex("\\s{2,}"), " ").trim().ifEmpty { n }
 
 private val PTYPE = mapOf(
     "Hysteria2" to "Hy2", "Hysteria" to "Hy", "Shadowsocks" to "SS", "ShadowsocksR" to "SSR", "Vless" to "VLESS", "Vmess" to "VMess",
