@@ -25,8 +25,7 @@ object Updater {
 
     /** 最新一个 clarity-b* release；没有或网络失败抛异常。 */
     fun latest(): Release? {
-        val c = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=30")
-        c.setRequestProperty("Accept", "application/vnd.github+json")
+        val c = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=30", "application/vnd.github+json")
         val body = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         val arr = JSONArray(body)
         var best: Release? = null
@@ -78,12 +77,14 @@ object Updater {
         )
     }
 
-    private fun open(url: String): HttpURLConnection {
+    private fun open(url: String, accept: String? = null): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 60_000
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", "Clarity/${BuildConfig.VERSION_NAME}")
+        // 请求头必须在 responseCode 之前设置
+        if (accept != null) c.setRequestProperty("Accept", accept)
         val code = c.responseCode
         if (code !in 200..299) throw RuntimeException("HTTP $code")
         return c
