@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -101,89 +102,21 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
             PrimaryButton(if (vm.coreDownloading) "下载中（≤3 分钟）" else "下载内核", busy = vm.coreDownloading) { vm.downloadCore() }
         }
 
-        // 电源块 + 两个统计块：一行，三块同高（Honk Box bento）
-        Row(Modifier.fillMaxWidth().height(156.dp), horizontalArrangement = Arrangement.spacedBy(Dim.Gap)) {
-            PowerCard(vm, upSec, Modifier.weight(1f).fillMaxHeight())
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
-                BentoCard(Modifier.weight(1f).fillMaxWidth(), padding = 14.dp) {
-                    Label("本次流量")
-                    Spacer(Modifier.weight(1f))
-                    BigNumber(if (running) vm.trafficTotal?.let { splitNum(it) } ?: ("—" to "") else ("—" to ""))
-                }
-                BentoCard(Modifier.weight(1f).fillMaxWidth(), padding = 14.dp) {
-                    Label("连接 · 内存")
-                    Spacer(Modifier.weight(1f))
-                    val mem = (vm.memBytes ?: if (st.rss > 0) st.rss * 1024 else null)?.let { " / " + fmtBytes(it).replace(Regex("\\.\\d+ MB"), " MB") } ?: ""
-                    BigNumber(if (running) ((vm.connCount ?: "—") to mem) else ("—" to ""))
-                }
-            }
-        }
+        // 主卡（方案 B）：居中大开关 + 外圈运行环、00:00:00、当前出口胶囊；下面一排下行 / 上行 / 本次流量
+        HeroCard(vm, upSec, openProxies)
 
         if (!running && st.lastError.isNotBlank() && vm.powerBusy == null) Note(st.lastError, "err")
         vm.statusError?.let { Note(it, "warn") }
 
-        BentoCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Label("实时速率")
-                    SpacerH(4.dp)
-                    val dn = if (running) vm.speedDn else null
-                    val up = if (running) vm.speedUp else null
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(dn?.first ?: "—", Modifier.freshOnChange(dn?.first, 0.4f), color = Ink, fontSize = Type.Number, fontWeight = FontWeight.Black, maxLines = 1)
-                        Text(" ${dn?.second ?: ""} ↓", color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
-                    }
-                    val upText = "↑ " + (up?.let { it.first + " " + it.second } ?: "—")
-                    Text(upText, Modifier.freshOnChange(upText, 0.4f), color = Gray, fontSize = 12.sp)
-                }
-                SpeedBars(vm.dnS.toList(), Modifier.width(132.dp).height(48.dp))
-            }
-        }
-
-        BentoCard(Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }) {
-            Label("出站模式")
-            SpacerH(10.dp)
+        BentoCard(Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }, padding = 10.dp) {
             val modes = listOf("rule", "global", "direct")
             Segmented(listOf("规则", "全局", "直连"), modes.indexOf(vm.runMode), enabled = running) { vm.setRunModeTo(modes[it]) }
         }
 
-        BentoCard(Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("当前出口")
-                Spacer(Modifier.weight(1f))
-                Text("切换", Modifier.pressable(RoundedCornerShape(8.dp), Color.Transparent, 0.94f, onClick = openProxies).padding(horizontal = 6.dp, vertical = 2.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            SpacerH(10.dp)
-            val ex = vm.exit
-            val exErr = vm.exitError
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    !running -> {
-                        CountryBadge("—", 40.dp, null); SpacerW(12.dp)
-                        Text("未连接", color = Gray, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
-                    }
-                    exErr != null && ex == null -> {
-                        CountryBadge("!", 40.dp, null); SpacerW(12.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text("无法读取", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
-                            Text(exErr, color = Gray, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    ex == null -> {
-                        CountryBadge("—", 40.dp, null); SpacerW(12.dp)
-                        Text("读取中…", color = Gray, fontSize = Type.Body)
-                    }
-                    else -> {
-                        CountryBadge(ex.badge, 40.dp, ex.badgeKey)
-                        SpacerW(12.dp)
-                        Column(Modifier.weight(1f).freshOnChange(ex.name)) {
-                            Text(ex.name, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(ex.path, color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (ex.delay != null) { SpacerW(8.dp); DelayPill(ex.delay) }
-                    }
-                }
-            }
+        Row(Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }, horizontalArrangement = Arrangement.spacedBy(Dim.Gap)) {
+            val memB = vm.memBytes ?: if (st.rss > 0) st.rss * 1024 else null
+            StatTile(Glyph.Link, "连接", if (running) (vm.connCount ?: "—") to "" else "—" to "", Modifier.weight(1f))
+            StatTile(Glyph.Cpu, "内存", if (running && memB != null) splitNum(fmtBytes(memB).replace(Regex("\\.\\d+ MB"), " MB")) else "—" to "", Modifier.weight(1f))
         }
 
         val ver = if (st.version.isNotEmpty() && st.version != "not installed") "Concord " + st.version.replace(Regex("^v?"), "v") else "内核未安装"
@@ -203,42 +136,120 @@ private fun BigNumber(parts: Pair<String, String>) {
 
 
 @Composable
-private fun PowerCard(vm: AppVm, upSec: Long, modifier: Modifier) {
+private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
     val st = vm.status
+    val running = st.running
     val busy = vm.powerBusy
-    val active = st.running && busy == null
-    // 运行态切换：底色 380ms 过渡（.hero2 background-color 380ms）；电源钮按下 .93；
-    // 忙时电源钮透明度脉冲（pwBusy 1s）；运行中外圈呼吸（ring-breathe 2.4s，仅标准档）
-    val bg = animateColorAsState(if (active) Orange else Solid, Motion.tween(380, Motion.EaseOut), label = "powerBg")
-    // 开关：半透明玻璃圆钮 + 细描边（不再是大白盘）；运行中图标纯白、外圈柔和扩散
-    val k = animateFloatAsState(if (st.running) 1f else 0f, Motion.tween(320, Motion.EaseOut), label = "upK")
-    BentoCard(modifier, onClick = { vm.togglePower() }, padding = 14.dp, colorState = bg, pressScale = 0.96f) {
-        // 开关居中；运行中开关上移一点，下面显示 00:00:00
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            Box(
-                Modifier.size(64.dp).align(Alignment.Center)
-                    .graphicsLayer { translationY = -16.dp.toPx() * k.value }
-                    .then(if (active && Motion.full) Modifier.breatheRing() else Modifier),
-            ) {
+    val active = running && busy == null
+    val k = animateFloatAsState(if (active) 1f else 0f, Motion.tween(420, Motion.EaseOut), label = "heroK")
+    val btnSrc = remember { MutableInteractionSource() }
+    BentoCard(
+        Modifier.fillMaxWidth().drawBehind {
+            // 运行时卡片中上部一团柔和的强调色光晕
+            if (k.value > 0f) drawCircle(
+                androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(Orange.copy(alpha = 0.22f * k.value), Color.Transparent),
+                    center = Offset(size.width / 2f, 110.dp.toPx()), radius = size.width * 0.62f,
+                ),
+                radius = size.width * 0.62f, center = Offset(size.width / 2f, 110.dp.toPx()),
+            )
+        },
+        padding = 0.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // 开关 + 运行环
+            Box(Modifier.size(156.dp).then(if (active && Motion.on) Modifier.runRing() else Modifier.staticRing(k.value)), contentAlignment = Alignment.Center) {
                 Box(
-                    Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (active) 0.22f else 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = if (active) 0.45f else 0.14f), CircleShape),
+                    Modifier.size(108.dp)
+                        .pressScale(btnSrc, 0.94f)
+                        .drawBehind {
+                            if (k.value > 0f) drawCircle(Orange.copy(alpha = 0.35f * k.value), radius = size.minDimension / 2f + 10.dp.toPx() * k.value)
+                        }
+                        .clip(CircleShape)
+                        .background(androidx.compose.ui.graphics.lerp(Beige, Orange, k.value))
+                        .clickable(interactionSource = btnSrc, indication = LocalIndication.current) { vm.togglePower() }
+                        .pulseAlpha(busy != null, 0.5f, 1000),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (busy != null) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(28.dp), tint = Color.White.copy(alpha = if (active) 1f else 0.7f))
+                    if (busy != null) CircularProgressIndicator(Modifier.size(28.dp), color = if (running) Color.White else Orange, strokeWidth = 2.5.dp)
+                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(40.dp), tint = androidx.compose.ui.graphics.lerp(Gray, Color.White, k.value))
                 }
             }
-            if (st.running || k.value > 0f) Text(
-                hms(upSec),
-                Modifier.align(Alignment.Center).graphicsLayer {
-                    alpha = k.value
-                    translationY = (30.dp + 6.dp * (1f - k.value)).toPx()
-                },
-                color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum", letterSpacing = 0.5.sp),
+            SpacerH(12.dp)
+            Text(
+                hms(if (running) upSec else 0),
+                color = androidx.compose.ui.graphics.lerp(Gray, Ink, k.value), fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum", letterSpacing = 1.sp),
             )
+            SpacerH(8.dp)
+            // 当前出口胶囊：点按去节点页
+            val ex = vm.exit
+            Row(
+                Modifier.height(32.dp).graphicsLayer { alpha = 0.35f + 0.65f * k.value }
+                    .pressable(RoundedCornerShape(12.dp), Beige.copy(alpha = 0.7f), 0.95f, onClick = openProxies)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Glyph.Globe, null, Modifier.size(14.dp), tint = Gray)
+                SpacerW(6.dp)
+                Text(
+                    if (!running) "未连接" else ex?.name ?: (if (vm.exitError != null) "无法读取" else "读取中…"),
+                    Modifier.widthIn(max = 200.dp).freshOnChange(ex?.name),
+                    color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                val dl = ex?.delay
+                if (running && dl != null) {
+                    SpacerW(6.dp)
+                    Text(when { dl == -1 -> "直连"; dl <= 0 -> "超时"; else -> "$dl ms" }, color = delayColor(dl), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                SpacerW(2.dp)
+                Icon(Glyph.Chevron, null, Modifier.size(14.dp), tint = Gray)
+            }
+            SpacerH(16.dp)
+            Box(Modifier.padding(horizontal = 16.dp)) { Divider() }
+            SpacerH(12.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val dn = if (running) vm.speedDn else null
+                val up = if (running) vm.speedUp else null
+                HeroStat(Glyph.ArrowDown, "下行", dn ?: ("—" to ""), Modifier.weight(1f))
+                VLine()
+                HeroStat(Glyph.ArrowUp, "上行", up ?: ("—" to ""), Modifier.weight(1f))
+                VLine()
+                HeroStat(Glyph.Database, "本次流量", if (running) vm.trafficTotal?.let { splitNum(it) } ?: ("—" to "") else ("—" to ""), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun VLine() = Box(Modifier.width(1.dp).height(34.dp).background(Gray.copy(alpha = 0.18f)))
+
+@Composable
+private fun HeroStat(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, v: Pair<String, String>, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(v.first, Modifier.freshOnChange(v.first, 0.4f), color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+            if (v.second.isNotBlank()) Text(" " + v.second.trim(), color = Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(bottom = 2.dp))
+        }
+        SpacerH(2.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(12.dp), tint = Gray)
+            SpacerW(3.dp)
+            Text(label, color = Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun StatTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, v: Pair<String, String>, modifier: Modifier) {
+    BentoCard(modifier, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RowIcon(icon)
+            SpacerW(10.dp)
+            Text(label, Modifier.weight(1f), color = Gray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(v.first, Modifier.freshOnChange(v.first, 0.4f), color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            if (v.second.isNotBlank()) Text(" " + v.second.trim(), color = Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -246,6 +257,28 @@ private fun PowerCard(vm: AppVm, upSec: Long, modifier: Modifier) {
 private fun hms(sec0: Long): String {
     val s = sec0.coerceAtLeast(0)
     return "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
+}
+
+/** 运行环：底圈 + 一段强调色弧，匀速旋转（只在绘制阶段读角度） */
+@Composable
+private fun Modifier.runRing(): Modifier {
+    val t = rememberInfiniteTransition(label = "ring")
+    val a = t.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart), label = "ringA")
+    val track = Beige
+    val c = Orange
+    return this.drawBehind {
+        val sw = 5.dp.toPx()
+        val r = size.minDimension / 2f - sw
+        drawCircle(track, radius = r, style = Stroke(sw))
+        drawArc(c, a.value - 90f, 250f, false, topLeft = Offset(center.x - r, center.y - r), size = Size(r * 2, r * 2), style = Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    }
+}
+
+private fun Modifier.staticRing(k: Float): Modifier = this.drawBehind {
+    val sw = 5.dp.toPx()
+    val r = size.minDimension / 2f - sw
+    drawCircle(Beige, radius = r, style = Stroke(sw))
+    if (k > 0f) drawArc(Orange.copy(alpha = k), -90f, 250f, false, topLeft = Offset(center.x - r, center.y - r), size = Size(r * 2, r * 2), style = Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
 }
 
 /** 运行中电源钮外的呼吸光环：透明度 .35↔.9、缩放 1↔1.05（motion.css breathe 2.4s ease-in-out），只在绘制阶段读值 */

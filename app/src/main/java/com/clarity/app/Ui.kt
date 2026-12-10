@@ -196,6 +196,55 @@ object Glyph {
     val ListView = icon("listview", "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01", 2.2f)
     val GridView = icon("gridview", "M4 4h6.5v6.5H4z M13.5 4H20v6.5h-6.5z M4 13.5h6.5V20H4z M13.5 13.5H20V20h-6.5z", 1.8f)
     val WifiOff = icon("wifioff", "M4 4l16 16 M8.5 12.5a5 5 0 0 1 6.9-.4 M5 9.5A10 10 0 0 1 9 7.3 M19 9.5a10 10 0 0 0-5.5-2.9 M12 16.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8z")
+    val Shield = icon("shield", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")
+    val ShieldCheck = icon("shieldcheck", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4")
+    val Apps = icon("apps", "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z", 1.8f)
+    val Code = icon("code", "M16 18l6-6-6-6 M8 6l-6 6 6 6")
+    val Terminal = icon("terminal", "M4 17l6-6-6-6 M12 19h8")
+    val Sliders = icon("sliders", "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6")
+    val Server = icon("server", "M3 4h18v6H3z M3 14h18v6H3z M7 7h.01 M7 17h.01")
+    val Layers = icon("layers", "M12 2l10 5-10 5L2 7z M2 17l10 5 10-5 M2 12l10 5 10-5")
+    val Plug = icon("plug", "M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4")
+    val Activity = icon("activity", "M22 12h-4l-3 9L9 3l-3 9H2")
+    val Lan = icon("lan", "M9 2h6v6H9z M2 16h6v6H2z M16 16h6v6h-6z M12 8v4 M5 16v-4h14v4")
+    val Hotspot = icon("hotspot", "M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z M8.5 8.5a5 5 0 0 0 0 7 M15.5 8.5a5 5 0 0 1 0 7 M5.6 5.6a9 9 0 0 0 0 12.8 M18.4 5.6a9 9 0 0 1 0 12.8")
+    val Ban = icon("ban", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M5.6 5.6l12.8 12.8")
+    val Tag = icon("tag", "M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z M7 7h.01")
+    val Table = icon("table", "M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18")
+    val Cpu = icon("cpu", "M6 6h12v12H6z M10 10h4v4h-4z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4", 1.8f)
+    val Timer = icon("timer", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2")
+    val Repeat = icon("repeat", "M17 2l4 4-4 4 M3 11V9a3 3 0 0 1 3-3h15 M7 22l-4-4 4-4 M21 13v2a3 3 0 0 1-3 3H3")
+    val Download = icon("download", "M12 3v12 M7 10l5 5 5-5 M5 21h14")
+    val MapIcon = icon("map", "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z M9 4v14 M15 6v14")
+    val External = icon("external", "M15 3h6v6 M10 14L21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")
+    val Link = icon("link", "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7")
+    val Folder = icon("folder", "M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
+    val Package = icon("package", "M21 8l-9-5-9 5 9 5z M3 8v8l9 5 9-5V8 M12 13v8")
+    val Database = icon("database", "M12 3c5 0 8 1.3 8 3s-3 3-8 3-8-1.3-8-3 3-3 8-3z M4 6v12c0 1.7 3 3 8 3s8-1.3 8-3V6 M4 12c0 1.7 3 3 8 3s8-1.3 8-3")
+    val ArrowDown = icon("arrowdown", "M12 5v14 M6 13l6 6 6-6", 2.4f)
+    val ArrowUp = icon("arrowup", "M12 19V5 M6 11l6-6 6 6", 2.4f)
+    val Route = icon("route", "M6 17a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 3a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M6 17V10a4 4 0 0 1 4-4h6")
+    val Sort = icon("sort", "M3 6h13 M3 12h9 M3 18h5 M18 9v12 M15 18l3 3 3-3")
+    val Image = icon("image", "M3 5h18v14H3z M3 16l5-5 5 5 3-3 5 5 M15 9h.01")
+    val EyeOff = icon("eyeoff", "M3 3l18 18 M10.6 6.1A9.7 9.7 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-2.4 3 M6.6 6.6C4.2 8.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1 M9.9 9.9a3 3 0 0 0 4.2 4.2")
+    val Sparkle = icon("sparkle", "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z")
+    val Palette = icon("palette", "M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 22 9.8C22 6 17.5 3 12 3z M7.5 11h.01 M10 7h.01 M15 7h.01")
+    val Moon = icon("moon", "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z")
+
+    /** 设置行 / 小标题按文字自动配图标（找不到就不显示） */
+    fun forTitle(t: String): ImageVector? = TITLE_ICONS.firstOrNull { t.contains(it.first, ignoreCase = true) }?.second
+    private val TITLE_ICONS: List<Pair<String, ImageVector>> by lazy { listOf(
+        "代理模式" to Shield, "分应用" to Apps, "代理范围" to Apps, "应用名单" to Apps,
+        "开机" to Power, "Wi‑Fi" to Wifi, "Wi-Fi" to Wifi, "config.yaml" to Code, "日志" to Terminal, "通用设置" to Sliders,
+        "按模式调整" to Layers, "DNS 模式" to Server, "调整内容" to Doc, "DNS 劫持" to Server, "DNS 监听" to Server, "TUN" to Cpu,
+        "port" to Plug, "端口" to Plug, "自检" to Activity, "代理 IPv6" to Globe, "局域网" to Lan, "共享网络" to Hotspot,
+        "阻止" to Ban, "fwmark" to Tag, "routing-mark" to Tag, "路由表" to Table, "运行组" to Cpu,
+        "移动数据" to Cell, "无网络" to WifiOff, "防抖" to Timer, "启动延迟" to Timer, "动画" to Sparkle, "主题" to Palette, "深色" to Moon, "外观" to Palette, "强调色" to Palette,
+        "看门狗" to ShieldCheck, "重启上限" to Repeat, "内核更新" to Download, "GeoData" to MapIcon, "在线面板" to External,
+        "外部控制器" to Link, "控制器连接" to Plug, "数据目录" to Folder, "App 版本" to Info, "内置模块" to Package,
+        "隐藏超时" to EyeOff, "本次流量" to Database, "流量" to Database, "内存" to Cpu, "连接" to Link, "实时速率" to Activity, "速率" to Activity,
+        "出站模式" to Route, "当前出口" to Globe, "排序" to Sort, "图标样式" to Image, "测速" to Zap,
+    ) }
 }
 
 // ---- sizing tokens: every screen draws from these（与 Honk Box 相同） ----
@@ -273,7 +322,22 @@ fun BentoCard(
 }
 
 @Composable
-fun Label(text: String, color: Color = Gray) = Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+fun Label(text: String, color: Color = Gray, icon: ImageVector? = Glyph.forTitle(text)) {
+    if (icon == null) Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    else Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(14.dp), tint = color)
+        Spacer(Modifier.width(5.dp))
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 设置行左侧的小图标：强调色淡底圆角方块 */
+@Composable
+fun RowIcon(icon: ImageVector, tint: Color = Orange, size: Dp = 30.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(tint.copy(alpha = if (ThemeState.dark) 0.16f else 0.12f)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(size * 0.57f), tint = tint)
+    }
+}
 
 /** 卡片组上方的灰色小标题，可带右侧链接（"＋ 添加当前网络"） */
 @Composable
@@ -467,6 +531,7 @@ fun NavRow(
     busy: Boolean = false,
     mono: Boolean = false,
     valueColor: Color? = null,
+    icon: ImageVector? = Glyph.forTitle(title),
     onClick: (() -> Unit)? = null,
 ) {
     val tappable = enabled && onClick != null
@@ -476,6 +541,7 @@ fun NavRow(
             .padding(horizontal = Dim.RowPadH, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) { RowIcon(icon, if (danger) Red else Orange); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, color = if (!enabled) Gray else if (danger) Red else Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!desc.isNullOrEmpty()) Text(desc, color = Gray, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -499,11 +565,12 @@ fun NavRow(
 }
 
 @Composable
-fun SwitchRow(title: String, desc: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, desc: String?, checked: Boolean, enabled: Boolean = true, icon: ImageVector? = Glyph.forTitle(title), onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Dim.RowH).padding(start = Dim.RowPadH, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) { RowIcon(icon); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, color = if (enabled) Ink else Gray, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             if (!desc.isNullOrEmpty()) Text(desc, color = Gray, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
