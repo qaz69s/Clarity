@@ -584,8 +584,15 @@ private fun ConnRow(vm: AppVm, c: Conn, first: Boolean, last: Boolean, modifier:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.hostText, Modifier.weight(1f), color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 SpacerW(8.dp)
-                val sp = if (k == "reject") "已拦截" else fmtSpeed(vm.connSpeeds[c.id] ?: 0.0).let { "↓ ${it.first} ${it.second}" }
-                Text(sp, color = if (k == "reject") Red else Muted, fontSize = 12.sp, maxLines = 1)
+                // 有流量时显示实时速率，空闲时显示累计流量（避免一排 0 B/s）
+                val v = vm.connSpeeds[c.id] ?: 0.0
+                val active = v >= 1.0
+                val sp = when {
+                    k == "reject" -> "已拦截"
+                    active -> fmtSpeed(v).let { "↓ ${it.first} ${it.second}" }
+                    else -> fmtBytes(c.download + c.upload)
+                }
+                Text(sp, color = if (k == "reject") Red else if (active) Ink else Gray, fontSize = 12.sp, maxLines = 1)
             }
             SpacerH(3.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
