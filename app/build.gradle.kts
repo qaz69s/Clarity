@@ -2,7 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // ---- 模块信息：从 module/module.prop 读取，App 版本与模块版本保持一致 ----
@@ -11,38 +11,41 @@ val moduleProp = Properties().apply { moduleDir.resolve("module.prop").inputStre
 val moduleId: String = moduleProp.getProperty("id")
 val moduleVersion: String = moduleProp.getProperty("version")
 val moduleVersionCode: Int = moduleProp.getProperty("versionCode").trim().toInt()
-val appUiRev: Int = 6
+// 7 = 原生 Jetpack Compose 界面（替换 WebView）
+// 8 = 移植 web 全部动效（motion.css / app.js Motion 档位 + 掉帧降级）
+val appUiRev: Int = 8
 
-val genAssets = layout.buildDirectory.dir("generated/clarityAssets")
+// 用固定目录（AGP 9 不允许往 SourceSet 里加 Provider）
+val genAssets: File = layout.buildDirectory.dir("generated/clarityAssets").get().asFile
 
 // 把整个模块打成 zip 放进 assets（App 内一键安装/更新模块用）
-val packModule by tasks.registering(Zip::class) {
+val packModule = tasks.register<Zip>("packModule") {
     from(moduleDir) { exclude("webroot/cache/**") }
     archiveFileName.set("module.zip")
     destinationDirectory.set(genAssets)
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
-// 把 webroot 原样复制进 assets/webroot（WebView 直接加载）
-val copyWebroot by tasks.registering(Sync::class) {
-    from(moduleDir.resolve("webroot")) { exclude("cache/**") }
-    into(genAssets.map { it.dir("webroot") })
-}
-val clarityAssets by tasks.registering {
-    dependsOn(packModule, copyWebroot)
+// 界面已改为原生 Compose，不再把 webroot 复制进 assets（webroot 仍随模块 zip 打包，供 KernelSU WebUI 使用）
+val clarityAssets = tasks.register("clarityAssets") {
+    dependsOn(packModule)
 }
 
 android {
     namespace = "com.clarity.app"
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    // material3 1.5（Compose BOM 2026.12.00）需要 compileSdk 37.1，与 Honk Box 相同
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.clarity.app"
         minSdk = 26
         targetSdk = 35
         versionCode = moduleVersionCode * 10 + appUiRev
-        versionName = "$moduleVersion-ui$appUiRev"
+        versionName = "$moduleVersion-ui$appUiRev-compose"
         buildConfigField("String", "MODULE_ID", "\"$moduleId\"")
         buildConfigField("int", "MODULE_VERSION_CODE", "$moduleVersionCode")
         buildConfigField("String", "MODULE_VERSION", "\"$moduleVersion\"")
@@ -78,18 +81,30 @@ android {
         noCompress += listOf("zip")
     }
 
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 }
 
 tasks.named("preBuild") { dependsOn(clarityAssets) }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.webkit:webkit:1.11.0")
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
 }

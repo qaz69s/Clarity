@@ -1,0 +1,924 @@
+package com.clarity.app
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+/** 当前出口：节点名、徽标、路径、延迟 */
+data class ExitInfo(val name: String, val badge: String, val badgeKey: String?, val path: String, val delay: Int?)
+
+/**
+ * 全局 ViewModel：各页面的状态都在这里（切换标签页不丢，速率历史跨页面保留）。
+ * 逻辑逐个移植自 webroot/js/views 下的各个 js。
+ */
+class AppVm(app: Application) : AndroidViewModel(app) {
+
+    init {
+        Prefs.init(app)
+    }
+
+    var toast by mutableStateOf<String?>(null)
+    private fun say(s: String) { toast = s }
+    private fun err(e: Throwable) = e.message ?: e.toString()
+
+    // ======================= 状态 / 概览 =======================
+
+    var status by mutableStateOf(Root.statusCache ?: CoreStatus(at = 0))
+    var statusError by mutableStateOf<String?>(null)
+    var powerBusy by mutableStateOf<String?>(null)
+    var coreInstalled by mutableStateOf<Boolean?>(null)
+    var coreDownloading by mutableStateOf(false)
+    val running get() = status.running
+
+    /** 60 个下载 / 上传速率样本，跨页面保留 */
+    val dnS = mutableStateListOf<Double>().apply { repeat(60) { add(0.0) } }
+    val upS = mutableStateListOf<Double>().apply { repeat(60) { add(0.0) } }
+    var speedDn by mutableStateOf<Pair<String, String>?>(null)
+    var speedUp by mutableStateOf<Pair<String, String>?>(null)
+    var trafficTotal by mutableStateOf<String?>(null)
+    var connCount by mutableStateOf<String?>(null)
+    var memBytes by mutableStateOf<Long?>(null)
+    private var last: Triple<Long, Long, Long>? = null   // at, down, up
+    private var trBusy = false
+    private var trFail = 0
+    private var memAt = 0L
+    private var stAt = 0L
+    private var tickN = 0
+    private var wasRunning = false
+
+    var runMode by mutableStateOf<String?>(null)
+    var exit by mutableStateOf<ExitInfo?>(null)
+    var exitError by mutableStateOf<String?>(null)
+
+    suspend fun refreshStatus(fresh: Boolean = false) {
+        try {
+            val s = Root.status(fresh)
+            statusError = null
+            if (powerBusy == null) applyStatus(s)
+        } catch (e: Exception) {
+            statusError = "无法执行模块脚本：" + err(e)
+        }
+    }
+
+    private fun applyStatus(s: CoreStatus) {
+        status = s
+        if (!s.running) {
+            trafficTotal = null; connCount = null; memBytes = null; last = null
+            exit = null
+        }
+        if (s.running && !wasRunning) {
+            showCachedExit()
+            loadExit()
+        }
+        wasRunning = s.running
+    }
+
+    /** 概览页每秒一次：速率；状态每 10 秒一次（运行时长在两次之间本地累加） */
+    suspend fun homeTick() {
+        if (powerBusy == null && System.currentTimeMillis() - stAt > 10_000) {
+            stAt = System.currentTimeMillis()
+            viewModelScope.launch { refreshStatus() }
+        }
+        if (tickN % 20 == 19) loadExit()
+        tickN++
+        traffic()
+    }
+
+    fun homeRefresh() {
+        stAt = System.currentTimeMillis()
+        viewModelScope.launch { refreshStatus(true); loadExit() }
+    }
+
+    private suspend fun traffic() {
+        if (!running || powerBusy != null || trBusy) return
+        trBusy = true
+        try {
+            val c = Api.connections()
+            trFail = 0
+            if (!running) return
+            val now = System.currentTimeMillis()
+            val l = last
+            if (l != null && now > l.first) {
+                val dt = (now - l.first) / 1000.0
+                val sd = maxOf(0L, c.downTotal - l.second) / dt
+                val su = maxOf(0L, c.upTotal - l.third) / dt
+                dnS.add(sd); dnS.removeAt(0); upS.add(su); upS.removeAt(0)
+                speedDn = fmtSpeed(sd); speedUp = fmtSpeed(su)
+            }
+            last = Triple(now, c.downTotal, c.upTotal)
+            trafficTotal = fmtBytes(c.downTotal + c.upTotal)
+            connCount = c.conns.size.toString()
+            if (memBytes == null && c.memory > 0) memBytes = c.memory
+            if (exitError != null && exit == null) loadExit()
+            exitError = null
+            if (now - memAt > 5000) {
+                memAt = now
+                viewModelScope.launch { Api.memory()?.let { if (running) memBytes = it } }
+            }
+        } catch (e: Exception) {
+            if (++trFail >= 2 && running) exitError = "无法连接控制器：" + err(e)
+        } finally {
+            trBusy = false
+        }
+    }
+
+    fun togglePower() {
+        if (powerBusy != null) return
+        val on = !running
+        powerBusy = if (on) "正在启动" else "正在停止"
+        viewModelScope.launch {
+            try {
+                val s = if (on) {
+                    Root.start()
+                    waitReady(20)
+                } else {
+                    Root.stop()
+                    Root.status(true)
+                }
+                powerBusy = null
+                Api.resetCtl()
+                applyStatus(s)
+                if (on) {
+                    if (s.running) { say("已启动"); loadExit() } else say(s.lastError.ifBlank { "启动失败，见日志" })
+                } else say(if (s.running) "停止失败，见日志" else "已停止")
+            } catch (e: Exception) {
+                powerBusy = null
+                say("操作失败：" + err(e))
+                refreshStatus(true)
+            }
+        }
+    }
+
+    private suspend fun waitReady(max: Int): CoreStatus {
+        var n = 0
+        while (true) {
+            val s = try { Root.status(true) } catch (_: Exception) { null }
+            if (s != null && (s.running || s.lastError.isNotBlank() || n >= max)) return s
+            if (s == null && n >= max) return CoreStatus()
+            n++
+            delay(1000)
+        }
+    }
+
+    fun setRunModeTo(m: String) {
+        if (!running) return
+        val prev = runMode
+        runMode = m
+        viewModelScope.launch {
+            try { Api.setRunMode(m); loadExit() } catch (e: Exception) { runMode = prev; say("切换失败：" + err(e)) }
+        }
+    }
+
+    fun loadCoreInfo() = viewModelScope.launch { try { coreInstalled = Root.coreInstalled() } catch (_: Exception) { } }
+
+    fun downloadCore() {
+        if (coreDownloading) return
+        coreDownloading = true
+        viewModelScope.launch {
+            try {
+                val r = Root.updateCore()
+                if (r?.optString("status") == "ok") { say("内核已安装"); coreInstalled = true; refreshStatus(true) }
+                else say("下载失败，检查 CORE_URL / CORE_REPO / GH_PROXY")
+            } catch (e: Exception) { say("下载超时：" + err(e)) }
+            coreDownloading = false
+        }
+    }
+
+    private var exitLoading = false
+    fun loadExit() {
+        if (!running || exitLoading) return
+        exitLoading = true
+        viewModelScope.launch {
+            try {
+                val (cfg, px, pv) = listOf(
+                    async { Api.configs() },
+                    async { Api.proxies() },
+                    async { try { Api.providers() } catch (_: Exception) { JSONObject() } },
+                ).awaitAll()
+                applyExit(cfg, px, pv)
+                exitError = null
+            } catch (e: Exception) {
+                if (exit == null) exitError = err(e).ifBlank { "控制器不可用" }
+            } finally {
+                exitLoading = false
+            }
+        }
+    }
+
+    private fun showCachedExit() {
+        val cc = Api.cached("configs"); val cp = Api.cached("proxies")
+        if (cc != null && cp != null && exit == null) try { applyExit(cc, cp, Api.cached("providers") ?: JSONObject()) } catch (_: Exception) { }
+    }
+
+    private fun mergedProxies(px: JSONObject, pv: JSONObject): LinkedHashMap<String, Px> {
+        val p = LinkedHashMap(Px.mapFrom(px))
+        Provider.listFrom(pv).forEach { prov -> prov.proxies.forEach { x -> if (x.name.isNotEmpty() && x.name !in p) p[x.name] = x } }
+        return p
+    }
+
+    private fun applyExit(cfg: JSONObject, px: JSONObject, pv: JSONObject) {
+        val p = mergedProxies(px, pv)
+        val mode = cfg.optString("mode", "rule").lowercase().ifEmpty { "rule" }
+        runMode = mode
+        var start: String? = when (mode) {
+            "direct" -> "DIRECT"
+            "global" -> "GLOBAL"
+            else -> null
+        }
+        if (start == null) {
+            val all = p["GLOBAL"]?.all?.takeIf { it.isNotEmpty() } ?: p.keys.toList()
+            start = listOf("Proxy", "PROXY", "Proxies", "节点选择", "🚀 节点选择", "代理").firstOrNull { p[it]?.isGroup == true }
+                ?: all.firstOrNull { p[it]?.type == "Selector" }
+                ?: all.firstOrNull { p[it]?.isGroup == true }
+        }
+        val path = mutableListOf<String>()
+        var cur = start
+        var guard = 0
+        while (cur != null && p[cur]?.isGroup == true && guard++ < 12) { path.add(cur); cur = p[cur]?.now }
+        val node = p[cur]
+        val name = node?.name ?: cur ?: "DIRECT"
+        val type = node?.type ?: "Direct"
+        var dl: Delay? = null
+        fun take(d: Delay?) { if (d != null && (dl == null || d.time > dl!!.time)) dl = d }
+        take(node?.history); node?.extra?.values?.forEach { take(it) }
+        val delay = if (type == "Direct") -1 else dl?.ms
+        val badge = regionOf(name, type)
+        exit = ExitInfo(name, badge, if (badge == "直") "直" else countryOf(name), (if (path.isNotEmpty()) path.joinToString(" › ") + " · " else "") + ptype(type), delay)
+    }
+
+    // ======================= 节点 =======================
+
+    var P by mutableStateOf<Map<String, Px>>(emptyMap())
+    var groups by mutableStateOf<List<String>>(emptyList())
+    var pxMode by mutableStateOf("rule")
+    var pxError by mutableStateOf<String?>(null)
+    var pxStopped by mutableStateOf(false)
+    var pxLoaded by mutableStateOf(false)
+    /** 本次会话测得的延迟：name -> ms（0 = 超时） */
+    val D = mutableStateMapOf<String, Int>()
+    var openGroup by mutableStateOf(Prefs.get("px.open"))
+    var testing by mutableStateOf(false)
+    var pendingNode by mutableStateOf("")
+    var pxSort by mutableStateOf(Prefs.get("px.sort") ?: "default")
+    var hideTimeout by mutableStateOf(Prefs.get("px.hideTo") == "1")
+    var silentMin by mutableStateOf(Prefs.get("px.silent")?.toIntOrNull() ?: 10)
+    var lastTest by mutableStateOf(Prefs.get("px.lastTest")?.toLongOrNull() ?: 0L)
+    /** 每个组冻结的节点顺序：延迟变化不会让屏幕上的列表重排 */
+    private val frozen = HashMap<String, List<String>>()
+
+    fun showCachedProxies() {
+        if (pxLoaded) return
+        val cp = Api.cached("proxies") ?: return
+        if (cp.optJSONObject("proxies")?.length() ?: 0 == 0) return
+        try { applyProxies(cp, Api.cached("configs") ?: JSONObject(), Api.cached("providers") ?: JSONObject()) } catch (_: Exception) { }
+    }
+
+    private fun applyProxies(px: JSONObject, cfg: JSONObject, pv: JSONObject) {
+        val p = mergedProxies(px, pv)
+        P = p
+        pxMode = cfg.optString("mode", "rule").lowercase().ifEmpty { "rule" }
+        val order = p["GLOBAL"]?.all?.takeIf { it.isNotEmpty() } ?: p.keys.toList()
+        val g = order.filter { p[it]?.isGroup == true && p[it]?.hidden != true }.toMutableList()
+        if (pxMode == "global" && p.containsKey("GLOBAL")) g.add(0, "GLOBAL")
+        groups = g
+        val o = openGroup
+        if (o == null || (o.isNotEmpty() && (o !in p || o !in g))) {
+            openGroup = g.firstOrNull { p[it]?.type == "Selector" } ?: g.firstOrNull() ?: ""
+        }
+        pxLoaded = true
+        pxError = null
+        pxStopped = false
+    }
+
+    private var pxLoading = false
+    suspend fun loadProxies() {
+        if (pxLoading) return
+        pxLoading = true
+        try {
+            val (px, cfg, pv) = kotlinx.coroutines.coroutineScope {
+                listOf(
+                    async { Api.proxies() },
+                    async { try { Api.configs() } catch (_: Exception) { JSONObject() } },
+                    async { try { Api.providers() } catch (_: Exception) { JSONObject() } },
+                ).awaitAll()
+            }
+            applyProxies(px, cfg, pv)
+        } catch (e: Exception) {
+            val s = try { Root.status() } catch (_: Exception) { null }
+            if (s != null && !s.running) { pxStopped = true; if (!pxLoaded) pxError = "内核未运行" }
+            else if (pxLoaded) say("节点刷新失败：" + err(e))
+            else pxError = "无法读取节点：" + err(e)
+        } finally {
+            pxLoading = false
+        }
+    }
+
+    /** 最新测速：本次会话的结果，否则内核 history（默认 URL），否则 extra[testUrl] */
+    private fun srvDelay(p: Px, url: String?): Int? {
+        var best: Delay? = null
+        fun take(d: Delay?) { if (d != null && (best == null || d.time > best!!.time)) best = d }
+        if (url != null) p.extra[url]?.let { take(it) }
+        take(p.history)
+        if (best == null) p.extra.values.forEach { take(it) }
+        return best?.ms
+    }
+
+    fun delayOf(name: String, depth: Int = 0, url: String? = null): Int? {
+        val p = P[name] ?: return D[name]
+        if (p.isGroup && depth < 8) return p.now?.let { delayOf(it, depth + 1, p.testUrl ?: url) }
+        if (p.type == "Direct") return -1
+        D[name]?.let { return it }
+        return srvDelay(p, url)
+    }
+
+    fun members(g: String, q: String): List<String> {
+        val grp = P[g] ?: return emptyList()
+        frozen[g]?.let { fz -> if (q.isEmpty()) return fz.filter { it in grp.all } }
+        var list = grp.all
+        if (q.isNotEmpty()) list = list.filter { it.lowercase().contains(q) }
+        if (hideTimeout) list = list.filter { val x = delayOf(it, 0, grp.testUrl); x == null || x != 0 }
+        list = when (pxSort) {
+            "delay" -> list.sortedBy { n ->
+                val x = delayOf(n, 0, grp.testUrl)
+                when { x == null -> 1_000_000; x <= 0 && x != -1 -> 10_000_000; else -> x }
+            }
+            "name" -> { val col = java.text.Collator.getInstance(java.util.Locale.CHINESE); list.sortedWith { a, b -> col.compare(a, b) } }
+            else -> list
+        }
+        if (q.isEmpty()) frozen[g] = list
+        return list
+    }
+
+    fun setSort(v: String) { pxSort = v; Prefs.set("px.sort", v); frozen.clear() }
+    fun setHideTo(v: Boolean) { hideTimeout = v; Prefs.set("px.hideTo", if (v) "1" else "0"); frozen.clear() }
+    fun setSilent(v: Int) { silentMin = v; Prefs.set("px.silent", v.toString()) }
+    fun toggleGroup(g: String) { openGroup = if (openGroup == g) "" else g; Prefs.set("px.open", openGroup ?: "") }
+
+    val nodeCount: Int
+        get() = P.values.count { !it.isGroup && it.type != "Direct" && !Regex("^(Reject|Pass|Compatible)").containsMatchIn(it.type) }
+
+    fun pickNode(g: String, n: String) {
+        val grp = P[g] ?: return
+        if (n == grp.now || pendingNode.isNotEmpty()) return
+        if (grp.type != "Selector") { say("${grp.type} 由内核自动选择，不能手动指定节点"); return }
+        val prev = grp.now
+        P = P + (g to grp.copy(now = n))
+        pendingNode = n
+        viewModelScope.launch {
+            try {
+                Api.selectProxy(g, n)
+                pendingNode = ""
+                // 已有连接还走旧路线：断开经过这个组的连接
+                launch {
+                    try { Api.connections().conns.filter { g in it.chains }.forEach { c -> try { Api.closeConn(c.id) } catch (_: Exception) { } } } catch (_: Exception) { }
+                }
+                loadProxies()
+                if (running) loadExit()
+            } catch (e: Exception) {
+                pendingNode = ""
+                P[g]?.let { P = P + (g to it.copy(now = prev)) }
+                say("切换失败：" + err(e))
+            }
+        }
+    }
+
+    fun silentDue(): Boolean = silentMin > 0 && System.currentTimeMillis() - lastTest > silentMin * 60_000L
+
+    /** 测速：每个不同的成员集合一次请求，两路并发 */
+    fun testAll(quiet: Boolean) {
+        if (testing || groups.isEmpty()) return
+        testing = true
+        val seen = HashSet<String>()
+        val jobs = ArrayDeque<String>()
+        groups.forEach { g ->
+            val p = P[g] ?: return@forEach
+            if (g == "GLOBAL") return@forEach
+            val key = (p.testUrl ?: "") + "|" + p.all.sorted().joinToString("\u0001")
+            if (seen.add(key)) jobs.add(g)
+        }
+        viewModelScope.launch {
+            var fail = 0; var done = 0
+            val lock = Mutex()
+            suspend fun worker() {
+                while (true) {
+                    val g = lock.withLock { jobs.removeFirstOrNull() } ?: return
+                    try {
+                        val res = Api.groupDelay(g, P[g]?.testUrl)
+                        P[g]?.all?.forEach { n ->
+                            val p = P[n]
+                            if (p != null && (p.isGroup || p.type == "Direct" || p.type.startsWith("Reject"))) return@forEach
+                            D[n] = if (res.has(n)) res.optInt(n, 0) else 0
+                        }
+                    } catch (_: Exception) { lock.withLock { fail++ } }
+                    lock.withLock { done++ }
+                }
+            }
+            listOf(launch { worker() }, launch { worker() }).forEach { it.join() }
+            testing = false
+            lastTest = System.currentTimeMillis()
+            Prefs.set("px.lastTest", lastTest.toString())
+            val ok = D.values.count { it > 0 }
+            if (!quiet) say(if (fail > 0 && fail == done) "测速失败，检查控制器" else "测速完成：$ok 个节点可用")
+        }
+    }
+
+    // ======================= 连接 =======================
+
+    var conns by mutableStateOf<List<Conn>>(emptyList())
+    var connSpeeds by mutableStateOf<Map<String, Double>>(emptyMap())
+    var connsPaused by mutableStateOf(false)
+    var connsStopped by mutableStateOf(false)
+    var connsMsg by mutableStateOf<String?>(null)
+    var connsLoaded by mutableStateOf(false)
+    private var prevConn: Map<String, Pair<Long, Long>> = emptyMap()
+    private var connBusy = false
+
+    suspend fun pollConns(force: Boolean = false) {
+        if ((connsPaused && !force) || connBusy) return
+        connBusy = true
+        try {
+            val r = Api.connections()
+            val now = System.currentTimeMillis()
+            val cur = HashMap<String, Pair<Long, Long>>()
+            val sp = HashMap<String, Double>()
+            r.conns.forEach { c ->
+                val p = prevConn[c.id]
+                sp[c.id] = if (p != null && now > p.second) maxOf(0.0, (c.download - p.first) / ((now - p.second) / 1000.0)) else 0.0
+                cur[c.id] = c.download to now
+            }
+            prevConn = cur
+            connSpeeds = sp
+            conns = r.conns
+            connsStopped = false
+            connsMsg = null
+            connsLoaded = true
+        } catch (e: Exception) {
+            val s = try { Root.status() } catch (_: Exception) { null }
+            if (s != null && !s.running) { connsStopped = true; conns = emptyList() }
+            else connsMsg = "无法读取连接：" + err(e)
+            connsLoaded = true
+        } finally {
+            connBusy = false
+        }
+    }
+
+    fun closeConn(id: String) = viewModelScope.launch {
+        try { Api.closeConn(id); say("已断开"); pollConns(true) } catch (e: Exception) { say("操作失败：" + err(e)) }
+    }
+
+    fun closeAllConns() = viewModelScope.launch {
+        try { Api.closeAll(); say("已断开全部连接"); pollConns(true) } catch (e: Exception) { say("操作失败：" + err(e)) }
+    }
+
+    // ======================= 代理模式（ui.sh） =======================
+
+    var modePage by mutableStateOf(Root.modeCache)
+    var modeBusy by mutableStateOf("")
+    var modeLoadError by mutableStateOf<String?>(null)
+    private val modeLock = Mutex()
+    private var modeSeq = 0
+
+    fun loadMode() = viewModelScope.launch {
+        try {
+            val d = Root.uiMode()
+            if (modeBusy.isEmpty() && d != null) modePage = d
+            modeLoadError = null
+        } catch (e: Exception) {
+            if (modePage == null) modeLoadError = "加载失败：" + err(e)
+        }
+    }
+
+    val modeSettings get() = modePage?.settings ?: emptyMap()
+    val modeRunning get() = modePage?.core?.running ?: running
+
+    /** 一次操作：先乐观更新页面，再用一条脚本调用完成；串行执行，快速连点不会乱序 */
+    fun modeAct(label: String, optimistic: Map<String, String>, okMsg: () -> String?, call: suspend () -> ModePage?) {
+        val my = ++modeSeq
+        modePage?.let { m -> modePage = m.copy(settings = m.settings + optimistic) }
+        modeBusy = label
+        viewModelScope.launch {
+            modeLock.withLock {
+                try {
+                    val d = call()
+                    if (my != modeSeq) return@withLock
+                    modeBusy = ""
+                    if (d != null) modePage = d
+                    when {
+                        d != null && d.applyError != null -> say(d.applyError!!)
+                        d != null && !d.proxyOk -> say("配置不满足该模式要求，详见页面提示")
+                        else -> okMsg()?.let { say(it) }
+                    }
+                    if (d != null) settingsMap = settingsMap + d.settings
+                } catch (e: Exception) {
+                    if (my == modeSeq) modeBusy = ""
+                    say("操作失败：" + err(e))
+                }
+            }
+        }
+    }
+
+    /** how: "" 仅保存 / "reload" 重新应用规则 / "restart" 重启内核（运行配置变了） */
+    fun modeSave(kv: Map<String, String>, how0: String) {
+        val r = modeRunning
+        val how = if (!r) "" else how0
+        modeAct(
+            if (how == "restart") "正在重启…" else if (how.isNotEmpty()) "应用中…" else "保存中…",
+            kv,
+            { if (modeRunning) "已应用" else "已保存，重启后生效" },
+        ) { Root.uiSet(kv, how.ifEmpty { null }) }
+    }
+
+    fun modeSwitch(v: String) {
+        val wasRunning = modeRunning
+        val name = MODES[v]?.first ?: v
+        modeAct(if (wasRunning) "切换中…" else "保存中…", mapOf("PROXY_MODE" to v), {
+            if (modeRunning) "已切换到 $name 模式" else if (wasRunning) "切换后内核未能启动，请查看日志" else "已切换到 $name 模式，重启后生效"
+        }) { Root.uiSwitch(v) }
+    }
+
+    var selfTest by mutableStateOf<List<SelfTestItem>?>(null)
+    var selfTestMsg by mutableStateOf<String?>(null)
+    fun runSelfTest() {
+        selfTest = null; selfTestMsg = "正在检查…"
+        viewModelScope.launch {
+            try {
+                val l = Root.selfTest()
+                selfTest = l
+                selfTestMsg = if (l.isEmpty()) "未获得结果" else null
+            } catch (e: Exception) { selfTestMsg = "检查失败：" + err(e) }
+        }
+    }
+
+    var diffText by mutableStateOf<String?>(null)
+    fun loadDiff() {
+        diffText = "正在生成…"
+        viewModelScope.launch {
+            diffText = try {
+                val lines = Root.overrideDiff().lines().filter { Regex("^[+-]").containsMatchIn(it) && !Regex("^(\\+\\+\\+|---)").containsMatchIn(it) }
+                if (lines.isEmpty()) "无需调整，与 config.yaml 一致。" else lines.joinToString("\n")
+            } catch (e: Exception) { "读取失败：" + err(e) }
+        }
+    }
+
+    var apps by mutableStateOf<List<AppPkg>?>(null)
+    var appsMsg by mutableStateOf<String?>(null)
+    var appsSaving by mutableStateOf(false)
+    fun loadApps() {
+        apps = null; appsMsg = "正在读取已安装应用…"
+        viewModelScope.launch {
+            try { apps = Root.appsList(); appsMsg = null } catch (e: Exception) { appsMsg = "读取失败：" + err(e) }
+        }
+    }
+
+    fun saveApps(sel: List<String>, done: () -> Unit) {
+        appsSaving = true
+        viewModelScope.launch {
+            try {
+                Root.appsSave(sel)
+                appsSaving = false
+                done()
+                modePage?.let { modePage = it.copy(appsCount = sel.size) }
+                if (modeRunning) modeSave(emptyMap(), "reload") else say("名单已保存（${sel.size} 个应用）")
+            } catch (e: Exception) {
+                appsSaving = false
+                say("保存失败：" + err(e))
+            }
+        }
+    }
+
+    // ======================= 智能启停 =======================
+
+    var settingsMap by mutableStateOf<Map<String, String>>(emptyMap())
+    var settingsLoaded by mutableStateOf(false)
+    var ssids by mutableStateOf<List<String>>(emptyList())
+    var smart by mutableStateOf(SmartStatus())
+    var smartDetecting by mutableStateOf(false)
+    var smartError by mutableStateOf<String?>(null)
+
+    fun loadSmart() = viewModelScope.launch {
+        try {
+            val (s, l) = kotlinx.coroutines.coroutineScope { async { Root.readSettings() }.let { a -> val b = async { Root.ssidList() }; a.await() to b.await() } }
+            settingsMap = s; ssids = l; settingsLoaded = true; smartError = null
+            smartDetecting = true
+            launch { try { val x = Root.smartStatus(true); if (x.net != null) smart = x } catch (_: Exception) { } }
+            try { smart = Root.smartStatus(true, true) } catch (_: Exception) { }
+            smartDetecting = false
+        } catch (e: Exception) {
+            if (!settingsLoaded) smartError = "加载失败：" + err(e)
+        }
+    }
+
+    suspend fun setSetting(kv: Map<String, String>): Boolean = try {
+        Root.smartSet(kv)
+        settingsMap = settingsMap + kv
+        modePage?.let { modePage = it.copy(settings = it.settings + kv) }
+        true
+    } catch (e: Exception) {
+        say("设置未保存：" + err(e)); false
+    }
+
+    fun setSettingAsync(kv: Map<String, String>, ok: String? = null) = viewModelScope.launch { if (setSetting(kv) && ok != null) say(ok) }
+
+    private fun refreshSmart() = viewModelScope.launch {
+        try {
+            smart = Root.smartStatus(true, true)
+            ssids = Root.ssidList()
+        } catch (_: Exception) { }
+    }
+
+    fun ssidAdd(v: String) {
+        if (v.isEmpty()) { say("请输入 SSID"); return }
+        if (v in ssids) { say("名单中已存在该 SSID"); return }
+        viewModelScope.launch {
+            val r = try { Root.ssidAdd(v) } catch (_: Exception) { null }
+            if (r?.optString("status") == "ok") { say("已添加 $v"); refreshSmart() } else say("添加失败")
+        }
+    }
+
+    fun ssidAddCurrent() {
+        if (smart.net != "wifi") { say("当前未连接 Wi-Fi"); return }
+        if (smart.ssid != null && smart.ssid in ssids) { say("当前网络已在名单中"); return }
+        viewModelScope.launch {
+            val r = try { Root.ssidAdd(null) } catch (_: Exception) { null }
+            if (r?.optString("status") == "ok") { say("已添加 " + (r.str("added") ?: "当前网络")); refreshSmart() }
+            else say(r?.str("message") ?: "无法读取当前 Wi-Fi 名称")
+        }
+    }
+
+    var removingSsid by mutableStateOf<String?>(null)
+    fun ssidRemove(n: String) {
+        removingSsid = n
+        viewModelScope.launch {
+            try { Root.ssidRemove(n); say("已移除 $n"); refreshSmart().join() } catch (_: Exception) { say("移除失败") }
+            removingSsid = null
+        }
+    }
+
+    // ======================= 订阅与设置 =======================
+
+    var providers by mutableStateOf<List<Provider>?>(null)
+    var subsMsg by mutableStateOf<String?>(null)
+    var subsExit by mutableStateOf<String?>(null)
+    var updatingProvider by mutableStateOf<String?>(null)
+
+    fun loadSubs() = viewModelScope.launch {
+        try {
+            val s = Root.status()
+            if (!s.running) { subsMsg = "内核未运行"; providers = null; return@launch }
+            Api.cached("providers")?.let { if (providers == null) providers = Provider.listFrom(it) }
+            val pv = Api.providers()
+            val px = try { Api.proxies() } catch (_: Exception) { JSONObject() }
+            val p = Px.mapFrom(px)
+            val all = p["GLOBAL"]?.all ?: emptyList()
+            var cur = all.firstOrNull { p[it]?.type == "Selector" }
+            var n = 0
+            while (cur != null && p[cur]?.isGroup == true && n++ < 12) cur = p[cur]?.now
+            subsExit = cur
+            providers = Provider.listFrom(pv)
+            subsMsg = null
+        } catch (e: Exception) {
+            subsMsg = "无法读取订阅：" + err(e)
+        }
+    }
+
+    fun updateProvider(name: String, done: () -> Unit) {
+        updatingProvider = name
+        viewModelScope.launch {
+            try { Api.updateProvider(name); say("订阅已更新"); done(); loadSubs() } catch (e: Exception) { say("更新失败：" + err(e)) }
+            updatingProvider = null
+        }
+    }
+
+    var importing by mutableStateOf(false)
+    var importMsg by mutableStateOf<String?>(null)
+
+    /** 设置页「导入订阅配置」：下载 → 校验 → 替换 config.yaml（自动备份） */
+    fun importConfig(url: String, done: () -> Unit) {
+        importing = true
+        viewModelScope.launch {
+            try {
+                val r = Root.configFetch(url)
+                if (r.optString("status") != "ok") { say(r.str("message") ?: "导入失败"); return@launch }
+                // config.sh fetch 只下载并校验（run/fetch.yaml），再走 save 才真正替换
+                val txt = Root.configLoad(r.optString("path")).first
+                val s = Root.configSave(txt, null)
+                if (s.optString("status") == "ok") { say("配置已更新，重启内核后生效"); done() }
+                else say(s.str("message") ?: s.str("error")?.takeLast(200) ?: "导入失败")
+            } catch (e: Exception) { say("导入失败：" + err(e)) } finally { importing = false }
+        }
+    }
+
+    fun loadSettingsPage() {
+        loadMode()
+        loadSubs()
+    }
+
+    // ======================= 通用设置 =======================
+
+    var updating by mutableStateOf<String?>(null)
+    fun runUpdate(kind: String) {
+        if (updating != null) return
+        updating = kind
+        val label = if (kind == "core") "内核" else "GeoData"
+        viewModelScope.launch {
+            try {
+                val r = if (kind == "core") Root.updateCore() else Root.updateGeodata()
+                val ok = r?.optString("status") == "ok"
+                say(
+                    if (ok) label + "已更新" + (r?.str("message")?.takeIf { kind == "core" }?.let { "：" + it.replace(Regex("^core updated:\\s*"), "") } ?: "")
+                    else label + "更新失败：" + (r?.str("message") ?: "请查看日志"),
+                )
+                if (ok && kind == "core") refreshStatus(true)
+            } catch (e: Exception) { say(label + "更新超时：" + err(e)) }
+            updating = null
+        }
+    }
+
+    fun loadMore() = viewModelScope.launch {
+        try { settingsMap = Root.readSettings(); settingsLoaded = true } catch (_: Exception) { }
+        refreshStatus()
+    }
+
+    fun openPanel(open: (String) -> Unit) = viewModelScope.launch {
+        val r = try { Root.panelOpen() } catch (_: Exception) { null }
+        val url = r?.str("url")
+        if (r?.optString("status") == "ok" && !url.isNullOrEmpty()) open(url) else say(r?.str("message") ?: "无法打开面板")
+    }
+
+    val ctlModeText get() = when (Api.ctlMode) { "direct" -> "HTTP 直连"; "down" -> "不可达"; else -> "未检测" }
+
+    // ======================= 日志 =======================
+
+    val logLines = mutableStateListOf<String>()
+    private var logOffset = 0L
+    var logLevel by mutableStateOf("all")
+    private var logBusy = false
+
+    fun setLevel(l: String) { logLevel = l; logOffset = 0; logLines.clear() }
+
+    suspend fun pullLog() {
+        if (logBusy) return
+        logBusy = true
+        val want = logLevel
+        try {
+            val r = Root.logTail(logOffset, want)
+            if (want != logLevel) return
+            if (r.offset < logOffset) logLines.clear()
+            logOffset = r.offset
+            logLines.addAll(r.lines)
+            if (logLines.size > 400) { val keep = logLines.takeLast(400); logLines.clear(); logLines.addAll(keep) }
+        } catch (_: Exception) {
+        } finally { logBusy = false }
+    }
+
+    /** 内核日志：直接读控制器 /logs 流，每次收集 2.5 秒，保留最近 400 行 */
+    var engineLog by mutableStateOf("")
+    private val engineLines = ArrayDeque<String>()
+    private var engineBusy = false
+    suspend fun loadEngineLog() {
+        if (engineBusy) return
+        engineBusy = true
+        try {
+            val l = Api.engineLogs("info", 2500)
+            engineLines.addAll(l)
+            while (engineLines.size > 400) engineLines.removeFirst()
+            engineLog = if (engineLines.isEmpty()) (if (running) "（这段时间内核没有输出日志）" else "内核未运行") else engineLines.joinToString("\n")
+        } catch (e: Exception) {
+            if (engineLines.isEmpty()) engineLog = "无法连接控制器：" + err(e)
+        } finally { engineBusy = false }
+    }
+
+    /** 诊断页文字：连通性自检结果 */
+    val diagText: String
+        get() {
+            val l = selfTest ?: return selfTestMsg ?: ""
+            val mark = mapOf("ok" to "✓", "warn" to "!", "fail" to "✗")
+            return l.joinToString("\n") { (mark[it.lv] ?: "·") + " " + it.k + (if (it.v.isNotEmpty()) " — " + it.v else "") }
+        }
+
+    fun clearLog() = viewModelScope.launch {
+        try { Root.logClear(); logLines.clear(); logOffset = 0; say("日志已清空") } catch (e: Exception) { say("清空失败：" + err(e)) }
+    }
+
+    fun exportDiag() {
+        say("正在生成诊断信息…")
+        viewModelScope.launch {
+            try {
+                val r = Root.diagExport()
+                val f = r?.str("file")
+                say(if (f != null) "诊断信息已导出至 $f（已隐去密钥与订阅链接）" else "导出失败")
+            } catch (_: Exception) { say("导出超时") }
+        }
+    }
+
+    // ======================= 编辑器 =======================
+
+    var cfgText by mutableStateOf<String?>(null)
+    var cfgMd5 by mutableStateOf("")
+    var cfgLoadError by mutableStateOf<String?>(null)
+    var cfgSaving by mutableStateOf(false)
+    var cfgError by mutableStateOf<String?>(null)
+    /** 保存并重启后内核没起来：询问是否回滚 */
+    var askRollback by mutableStateOf(false)
+
+    fun loadConfig() {
+        cfgText = null; cfgLoadError = null; cfgError = null
+        viewModelScope.launch {
+            try {
+                val (t, m) = Root.configLoad()
+                cfgText = t; cfgMd5 = m
+            } catch (e: Exception) { cfgLoadError = "读取失败：" + err(e) }
+        }
+    }
+
+    fun saveConfig(content: String, restart: Boolean, onSaved: () -> Unit) {
+        if (cfgSaving) return
+        cfgSaving = true; cfgError = null
+        viewModelScope.launch {
+            try {
+                val r = Root.configSave(content, cfgMd5)
+                when (r.optString("status")) {
+                    "ok" -> {
+                        try { cfgMd5 = Root.configMd5() } catch (_: Exception) { }
+                        onSaved()
+                        if (!restart) say("配置已保存并通过校验")
+                        else {
+                            say("配置已保存，正在重启内核…")
+                            cfgSaving = false
+                            try {
+                                Root.restart()
+                                val st = Root.status(true)
+                                if (st.running) say("内核已按新配置运行")
+                                else { cfgError = "重启后内核未运行：" + st.lastError.ifBlank { "请查看日志" }; askRollback = true }
+                            } catch (_: Exception) { cfgError = "重启超时，请查看日志" }
+                        }
+                    }
+                    "invalid" -> cfgError = "配置校验失败：\n" + r.optString("error")
+                    "conflict" -> cfgError = "配置文件在编辑期间已被其他程序修改，为避免覆盖未执行保存。请重新打开编辑页。"
+                    else -> cfgError = "保存失败：" + (r.str("message") ?: r.str("error") ?: "")
+                }
+            } catch (e: Exception) {
+                cfgError = "保存出错：" + err(e)
+            } finally { cfgSaving = false }
+        }
+    }
+
+    fun rollbackLatest() = viewModelScope.launch {
+        val list = try { Root.configBackups() } catch (_: Exception) { emptyList() }
+        val b = list.firstOrNull() ?: run { say("没有可用的备份"); return@launch }
+        val r = try { Root.configRestore(b.id) } catch (_: Exception) { null }
+        if (r?.optString("status") != "ok") { say("回滚失败：" + (r?.str("error") ?: r?.str("message") ?: "")); return@launch }
+        loadConfig()
+        launch { try { Root.restart() } catch (_: Exception) { } }
+        say("已回滚到 ${b.id} 并重新启动")
+    }
+
+    var backups by mutableStateOf<List<Backup>?>(null)
+    fun loadBackups() { backups = null; viewModelScope.launch { backups = try { Root.configBackups() } catch (_: Exception) { emptyList() } } }
+
+    fun restoreBackup(id: String, done: () -> Unit) = viewModelScope.launch {
+        val r = try { Root.configRestore(id) } catch (_: Exception) { null }
+        if (r?.optString("status") == "ok") { say("已还原 $id"); done(); loadConfig() }
+        else say("还原失败：" + (r?.str("error") ?: r?.str("message") ?: ""))
+    }
+
+    var fetching by mutableStateOf(false)
+    var fetchMsg by mutableStateOf<String?>(null)
+
+    /** 编辑器「导入配置链接」：只把内容载入编辑器，不保存 */
+    fun fetchIntoEditor(url: String, onText: (String) -> Unit) {
+        fetching = true; fetchMsg = "下载并校验中，最长约 1-2 分钟…"
+        viewModelScope.launch {
+            try {
+                val r = Root.configFetch(url)
+                if (r.optString("status") != "ok") { fetchMsg = r.str("message") ?: "拉取失败"; return@launch }
+                val txt = Root.configLoad(r.optString("path")).first
+                val valid = r.optBoolean("valid", false)
+                fetchMsg = null
+                onText(txt)
+                say(if (valid) "配置已载入并通过校验，确认无误后保存" else "配置已载入，但未通过校验，请修改后再保存")
+            } catch (e: Exception) { fetchMsg = "出错：" + err(e) } finally { fetching = false }
+        }
+    }
+
+    companion object {
+        val MODES = mapOf(
+            "tun" to Pair("TUN", "TUN 网卡 + 策略路由，TCP / UDP 全接管。需 /dev/net/tun。"),
+            "tproxy" to Pair("TPROXY", "iptables TPROXY 转发 TCP / UDP。需 xt_TPROXY。"),
+            "redirect" to Pair("REDIRECT", "仅转发 TCP，UDP 直连。兼容性最好。"),
+            "mixed" to Pair("混合", "TCP 走 REDIRECT，UDP 走 TUN。适合无 TPROXY 的内核。"),
+        )
+    }
+}
