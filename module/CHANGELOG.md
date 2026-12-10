@@ -1,3 +1,8 @@
+# v2.1.4-concord TUN / 混合模式节点超时
+
+1. 修复 TUN / 混合模式下节点全部超时：开启 tun 后内核默认 auto-detect-interface，会把自己的出站连接绑到主路由表的默认网卡，而 Android 的路由在各网络自己的表里，主表没有默认路由，于是出站全部失败（IPv6 同样）。运行副本里 tun.auto-detect-interface 强制为 false，回环由内核 gid 防止。
+2. 记住选择的节点：运行副本没有 profile 时加上 store-selected: true；App 也会自己记录，内核重启后自动恢复。
+
 # v2.1.3-concord TUN IPv6 路由
 
 1. 修复 TUN / 混合模式起不来：内核在 Android 上加 IPv6 默认路由 `::/0 via fdfe:dcba:9876::2` 时报 Host is unreachable，整个 TUN 回滚。新内核（qaz69s/concord 带 `-p` 后缀的 release）改为 IPv6 默认路由直接走网卡、不带网关。请在「检查/更新内核」里更新内核。

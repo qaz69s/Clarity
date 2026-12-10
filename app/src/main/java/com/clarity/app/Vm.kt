@@ -321,6 +321,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 ).awaitAll()
             }
             applyProxies(px, cfg, pv)
+            restoreSelections()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             val s = try { Root.status() } catch (_: Exception) { null }
@@ -375,6 +376,29 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     val nodeCount: Int
         get() = P.values.count { !it.isGroup && it.type != "Direct" && !Regex("^(Reject|Pass|Compatible)").containsMatchIn(it.type) }
 
+    // ---- 选择的节点：重启手机 / 内核后恢复 ----
+    // 内核的 store-selected 只在正常退出时落盘，关机时常被直接杀掉，所以 App 自己也记一份。
+    private fun savedSel(): JSONObject = try { JSONObject(Prefs.get("px.sel") ?: "{}") } catch (_: Exception) { JSONObject() }
+    private fun saveSel(g: String, n: String) { Prefs.set("px.sel", savedSel().put(g, n).toString()) }
+    private var restoredPid = -1
+    private suspend fun restoreSelections() {
+        val pid = status.pid
+        if (pid <= 0 || pid == restoredPid) return
+        restoredPid = pid
+        val sel = savedSel()
+        var changed = false
+        for (g in sel.keys()) {
+            val grp = P[g] ?: continue
+            val n = sel.optString(g)
+            if (grp.type != "Selector" || n.isEmpty() || n == grp.now || n !in grp.all) continue
+            try { Api.selectProxy(g, n); changed = true } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
+        if (changed) {
+            try { applyProxies(Api.proxies(), Api.cached("configs") ?: JSONObject(), Api.cached("providers") ?: JSONObject()) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+            if (running) loadExit()
+        }
+    }
+
     fun pickNode(g: String, n: String) {
         val grp = P[g] ?: return
         if (n == grp.now || pendingNode.isNotEmpty()) return
@@ -385,6 +409,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Api.selectProxy(g, n)
+                saveSel(g, n)
                 pendingNode = ""
                 // 已有连接还走旧路线：断开经过这个组的连接
                 launch {

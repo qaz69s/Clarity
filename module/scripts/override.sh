@@ -4,6 +4,10 @@
 # and adjust only the keys the selected proxy mode depends on:
 #   tun.enable        tun / mixed -> true ; tproxy / redirect -> false
 #   tun.auto-route    forced false in tun / mixed (Concord has none; the module routes)
+#   tun.auto-detect-interface forced false in tun / mixed: Concord would bind every outbound
+#                     socket to the interface the main table routes to; Android keeps its
+#                     routes in per-network tables, so dials fail ("no interface outside TUN")
+#                     and nodes time out. Loop prevention is the core gid (iptables), not binding.
 #   tun.device        added (TUN_DEVICE, clarity0) in tun / mixed when missing
 #   tproxy-port       added (TPROXY_PORT) when tproxy and missing
 #   redir-port        added (REDIR_PORT)  when redirect / mixed and missing
@@ -12,6 +16,7 @@
 #   sniffer           added when redir-host is used and you have none
 #   external-controller added (CONTROLLER, 127.0.0.1:9090) when missing, for the WebUI
 #   allow-lan: true   when IPv6 or shared-network proxying needs it
+#   profile.store-selected: true  added unless set (keep picked nodes)
 #   routing-mark      added only when ROUTING_MARK is set explicitly (empty by default):
 #                     on Android an SO_MARK replaces netd's netId mark, so the core's
 #                     own connections lose their route. Loop prevention uses the core gid.
@@ -76,8 +81,10 @@ build() {
       if (k=="tun" && TUN!="") print pad "enable: " TUN
       if (k=="tun" && TUN=="true") {
         print pad "auto-route: false"
+        print pad "auto-detect-interface: false"
         if (!child["tun" SUBSEP "device"]) print pad "device: " TD
       }
+      if (k=="profile" && !child["profile" SUBSEP "store-selected"]) print pad "store-selected: true"
       if (k=="dns") {
         if (DM!="") print pad "enhanced-mode: " DM
         if (DL!="" && !child["dns" SUBSEP "listen"]) print pad "listen: " DL
@@ -87,14 +94,14 @@ build() {
     sec!="" && /^[ ]+[^ #]/ && ind($0)==cind[sec] {
       c=trim($0); sub(/:.*/,"",c)
       if (sec=="tun" && c=="enable" && TUN!="") next
-      if (sec=="tun" && (c=="auto-route" || c=="auto-redirect") && TUN=="true") next
+      if (sec=="tun" && (c=="auto-route" || c=="auto-redirect" || c=="auto-detect-interface") && TUN=="true") next
       if (sec=="dns" && c=="enhanced-mode" && DM!="") next
     }
     { print }
     END {
       if (!has["tun"] && TUN=="true") {
         print ""; print "# --- added by Clarity (tun without auto-route; routes are set by the module) ---"
-        print "tun:"; print "  enable: true"; print "  device: " TD; print "  auto-route: false"
+        print "tun:"; print "  enable: true"; print "  device: " TD; print "  auto-route: false"; print "  auto-detect-interface: false"
       }
       if (TP!="" && !has["tproxy-port"]) print "tproxy-port: " TP
       if (RP!="" && !has["redir-port"]) print "redir-port: " RP
@@ -102,6 +109,8 @@ build() {
       if (LAN!="" && !has["allow-lan"]) print "allow-lan: true"
       # v1.8.0: the WebUI (节点/连接/订阅) talks to the controller; loopback only
       if (CTL!="" && !has["external-controller"]) print "external-controller: " CTL
+      # remember the picked node of each select group across restarts (Concord default: off)
+      if (!has["profile"]) { print ""; print "profile:"; print "  store-selected: true" }
       if (!has["dns"] && (DL!="" || DM!="")) {
         print ""; print "# --- added by Clarity (dns) ---"
         print "dns:"; print "  enable: true"
