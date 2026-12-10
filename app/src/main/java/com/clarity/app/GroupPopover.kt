@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,9 +17,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -107,16 +112,18 @@ fun GroupPopoverHost(vm: AppVm) {
     val navPx = with(d) { navClearance().toPx() }
     val p = vm.P[g]
     val members = vm.members(g, PxPop.query.trim().lowercase())
+    var contentH by remember(g) { mutableStateOf(0f) }
 
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { hostOff = it.positionInRoot() }) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val pad = with(d) { Dim.Page.toPx() }
         val rows = ((members.size + 1) / 2).coerceAtLeast(1)
-        val wantH = with(d) { (68.dp + 62.dp * rows + 14.dp).toPx() }
+        val wantH = with(d) { (68.dp + 72.dp * rows + 14.dp).toPx() }
         val bottomLimit = h - navPx + with(d) { 40.dp.toPx() }
         val maxH = minOf(h * 0.72f, bottomLimit - pad).coerceAtLeast(with(d) { 220.dp.toPx() })
-        val tH = wantH.coerceAtMost(maxH)
+        // 以实际排版高度为准（节点名可能两行），首帧用估算值
+        val tH = (if (contentH > 0f) contentH else wantH).coerceAtMost(maxH)
         val o = PxPop.origin.translate(-hostOff)
         val src = if (o.width <= 0f) Rect(pad, h / 3f, w - pad, h / 3f + with(d) { 62.dp.toPx() }) else o
         val tTop = (src.top - with(d) { 6.dp.toPx() }).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
@@ -150,7 +157,9 @@ fun GroupPopoverHost(vm: AppVm) {
         Box(
             Modifier
                 .offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
-                .size(with(d) { target.width.toDp() }, with(d) { target.height.toDp() })
+                .width(with(d) { target.width.toDp() })
+                .heightIn(max = with(d) { maxH.toDp() })
+                .onSizeChanged { contentH = it.height.toFloat() }
                 .graphicsLayer {
                     val t = prog.value
                     val r = mixRect(src, target, t)
@@ -161,10 +170,11 @@ fun GroupPopoverHost(vm: AppVm) {
                 }
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
-            Column(Modifier.fillMaxSize()) {
-                // 头部：与原卡片同一位置起步，位移跟随面板顶端
+            Column(Modifier.fillMaxWidth()) {
+                // 头部：再点一次（原卡片的位置）就收回
                 Row(
                     Modifier.fillMaxWidth().height(68.dp)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { PxPop.close() }
                         .padding(horizontal = Dim.RowPadH),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -184,24 +194,30 @@ fun GroupPopoverHost(vm: AppVm) {
                         color = Gray, fontSize = Type.Body,
                     )
                 } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // 全部节点：两列，同一行等高；超出最大高度时可滚动
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        itemsIndexed(members, key = { _, n -> n }) { i, n ->
-                            // 节点卡交错淡入 + 上浮；关闭时随进度一起淡出
-                            val stag = if (Motion.full) 0.035f * minOf(i, 10) else 0f
-                            NodeCard(
-                                vm, g, n, p?.testUrl,
-                                Modifier.fillMaxWidth().graphicsLayer {
-                                    val k = ((prog.value - 0.3f - stag) / 0.45f).coerceIn(0f, 1f)
-                                    alpha = k
-                                    translationY = (1f - k) * 10.dp.toPx()
-                                },
-                            )
+                        members.chunked(2).forEachIndexed { ri, pair ->
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEachIndexed { ci, n ->
+                                    val i = ri * 2 + ci
+                                    // 节点卡交错淡入 + 上浮；关闭时随进度一起淡出
+                                    val stag = if (Motion.full) 0.035f * minOf(i, 10) else 0f
+                                    NodeCard(
+                                        vm, g, n, p?.testUrl,
+                                        Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                                            val k = ((prog.value - 0.3f - stag) / 0.45f).coerceIn(0f, 1f)
+                                            alpha = k
+                                            translationY = (1f - k) * 10.dp.toPx()
+                                        },
+                                    )
+                                }
+                                if (pair.size == 1) Box(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
