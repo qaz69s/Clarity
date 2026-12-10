@@ -83,7 +83,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
     val st = vm.status
     val running = st.running
     val upSec = st.uptime + (if (running && st.at > 0) (now - st.at) / 1000 else 0)
-    val overline = weekdayCn() + " · " + if (running) "已运行 " + guardCn(upSec) else "未运行"
+    val overline = weekdayCn() + " · " + if (running) "运行中" else "未运行"
 
     // 内容块交错入场（.view>* riseIn）；未运行时卡片半透明，透明度 280ms 过渡
     val dim = animateFloatAsState(if (running) 1f else 0.55f, Motion.tween(Motion.BASE), label = "dim")
@@ -103,7 +103,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
 
         // 电源块 + 两个统计块：一行，三块同高（Honk Box bento）
         Row(Modifier.fillMaxWidth().height(156.dp), horizontalArrangement = Arrangement.spacedBy(Dim.Gap)) {
-            PowerCard(vm, Modifier.weight(1f).fillMaxHeight())
+            PowerCard(vm, upSec, Modifier.weight(1f).fillMaxHeight())
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
                 BentoCard(Modifier.weight(1f).fillMaxWidth(), padding = 14.dp) {
                     Label("本次流量")
@@ -201,19 +201,17 @@ private fun BigNumber(parts: Pair<String, String>) {
     }
 }
 
-private val MODE_LABEL = mapOf("tun" to "TUN", "tproxy" to "TPROXY", "redirect" to "REDIRECT", "mixed" to "混合")
 
 @Composable
-private fun PowerCard(vm: AppVm, modifier: Modifier) {
+private fun PowerCard(vm: AppVm, upSec: Long, modifier: Modifier) {
     val st = vm.status
-    val ml = MODE_LABEL[st.mode] ?: "TPROXY"
     val busy = vm.powerBusy
-    val (top, big, small) = when {
-        busy != null -> Triple("$ml · 请稍候", busy, "请稍候")
-        st.running -> Triple("$ml · 运行中", "已连接", "点按断开")
-        st.state == "paused_by_smart" -> Triple("$ml · 已暂停", "智能暂停", "点按连接")
-        st.state == "disabled" -> Triple("$ml · 已停用", "已停用", "点按连接")
-        else -> Triple("$ml · 未运行", "未连接", "点按连接")
+    val (big, small) = when {
+        busy != null -> busy to "请稍候"
+        st.running -> "已连接" to "运行 " + guardCn(upSec)
+        st.state == "paused_by_smart" -> "智能暂停" to "点按连接"
+        st.state == "disabled" -> "已停用" to "点按连接"
+        else -> "未连接" to "点按连接"
     }
     val active = st.running && busy == null
     // 运行态切换：底色 380ms 过渡（.hero2 background-color 380ms）；电源钮按下 .93；
@@ -221,9 +219,9 @@ private fun PowerCard(vm: AppVm, modifier: Modifier) {
     val bg = animateColorAsState(if (active) Orange else Solid, Motion.tween(380, Motion.EaseOut), label = "powerBg")
     val iconTint = animateColorAsState(if (active) Orange else Color(0xFF1F1D1A), Motion.tween(380, Motion.EaseOut), label = "powerIcon")
     BentoCard(modifier, onClick = { vm.togglePower() }, padding = 14.dp, colorState = bg, pressScale = 0.96f) {
-        Text(top, Modifier.freshOnChange(top), color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        SpacerH(10.dp)
-        Box(Modifier.size(48.dp).then(if (active && Motion.full) Modifier.breatheRing() else Modifier)) {
+        // 开关居中，状态和运行时间在下面
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.size(52.dp).align(Alignment.CenterHorizontally).then(if (active && Motion.full) Modifier.breatheRing() else Modifier)) {
             Box(
                 Modifier.fillMaxSize().pulseAlpha(busy != null, 0.5f, 1000).clip(CircleShape).background(Color.White),
                 contentAlignment = Alignment.Center,
@@ -232,9 +230,10 @@ private fun PowerCard(vm: AppVm, modifier: Modifier) {
                 else Icon(Glyph.Power, "启动或停止代理", Modifier.size(22.dp), tint = iconTint.value)
             }
         }
+        SpacerH(12.dp)
+        Text(big, Modifier.align(Alignment.CenterHorizontally).freshOnChange(big), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        Text(small, Modifier.align(Alignment.CenterHorizontally), color = Color.White.copy(alpha = 0.85f), fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
-        Text(big, Modifier.freshOnChange(big), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
-        Text(small, color = Color.White.copy(alpha = 0.85f), fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
