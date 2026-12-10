@@ -96,7 +96,7 @@ object PxPop {
     internal fun done() { if (!visible) group = null }
 }
 
-internal const val XF = 0.16f
+internal const val XF = 0.005f
 
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun mixRect(a: Rect, b: Rect, t: Float) =
@@ -212,15 +212,13 @@ fun GroupPopoverHost(vm: AppVm) {
                     Row(hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     // 头部和原卡片用完全相同的尺寸、字号、内边距与高度，收回时文字图标落在原位，不会跳
                     if (narrow) {
-                        GroupIcon(g, p?.icon, 38.dp)
-                        SpacerW(10.dp)
+                        if (IconStyle.show) { GroupIcon(g, p?.icon, 38.dp); SpacerW(10.dp) }
                         Column(Modifier.weight(1f)) {
                             Text(g, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(p?.now ?: p?.type ?: "", color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
-                        GroupIcon(g, p?.icon, Dim.Badge)
-                        SpacerW(12.dp)
+                        if (IconStyle.show) { GroupIcon(g, p?.icon, Dim.Badge); SpacerW(12.dp) }
                         Column(Modifier.weight(1f)) {
                             Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text((p?.type ?: "") + " · " + (p?.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

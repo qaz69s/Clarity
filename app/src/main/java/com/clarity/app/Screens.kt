@@ -364,13 +364,17 @@ fun ProxiesScreen(vm: AppVm) {
   }
 
     if (filterSheet) {
-        Sheet("排序与筛选", onDismiss = { filterSheet = false }) {
+        Sheet("排序与显示", onDismiss = { filterSheet = false }) {
             Label("排序")
             SpacerH(8.dp)
             val sorts = listOf("default", "delay", "name")
             Segmented(listOf("默认", "延迟", "名称"), sorts.indexOf(vm.pxSort).coerceAtLeast(0)) { vm.setSort(sorts[it]) }
             SpacerH(12.dp)
             SettingsCard { SwitchRow("隐藏超时节点", null, vm.hideTimeout) { vm.setHideTo(it) } }
+            SpacerH(14.dp)
+            Label("图标样式")
+            SpacerH(8.dp)
+            Segmented(IconStyle.OPTIONS.map { it.second }, IconStyle.OPTIONS.indexOfFirst { it.first == IconStyle.mode }.coerceAtLeast(0)) { IconStyle.set(IconStyle.OPTIONS[it].first) }
             SpacerH(14.dp)
             Label("进入本页时静默测速")
             SpacerH(8.dp)
@@ -397,8 +401,7 @@ private fun GroupRow(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (R
             .padding(horizontal = Dim.RowPadH, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GroupIcon(g, p.icon, Dim.Badge)
-        SpacerW(12.dp)
+        if (IconStyle.show) { GroupIcon(g, p.icon, Dim.Badge); SpacerW(12.dp) }
         Column(Modifier.weight(1f)) {
             Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p.type + " · " + (p.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -87,8 +87,7 @@ internal fun GroupTile(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: 
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GroupIcon(g, p.icon, 38.dp)
-        SpacerW(10.dp)
+        if (IconStyle.show) { GroupIcon(g, p.icon, 38.dp); SpacerW(10.dp) }
         Column(Modifier.weight(1f)) {
             Text(g, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p.now ?: p.type, color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

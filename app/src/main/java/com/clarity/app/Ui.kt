@@ -1,5 +1,7 @@
 package com.clarity.app
 
+import androidx.compose.ui.graphics.ColorFilter
+
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -998,15 +1000,37 @@ object GroupIcons {
 fun GroupIcon(name: String, url: String?, size: Dp) {
     val ctx = LocalContext.current
     val valid = url != null && Regex("^(https?:|data:image/)").containsMatchIn(url)
-    val bmp by produceState(if (valid) GroupIcons.peek(url!!) else null, url) {
+    val cached = remember(url) { if (valid) GroupIcons.peek(url!!) else null }
+    val bmp by produceState(cached, url) {
         if (valid && value == null) value = GroupIcons.load(ctx, url!!)
     }
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Beige), contentAlignment = Alignment.Center) {
+    val style = IconStyle.mode
+    val shape = if (style == "circle") CircleShape else RoundedCornerShape(size * 0.3f)
+    val bare = style == "plain"
+    Box(
+        Modifier.size(size).then(if (bare) Modifier else Modifier.clip(shape).background(Beige)),
+        contentAlignment = Alignment.Center,
+    ) {
         val b = bmp
-        if (b != null) Image(b, null, Modifier.size(size * 0.72f).enterRise(0, 220, 0.dp), contentScale = ContentScale.Fit)
+        val inner = when (style) { "plain" -> 0.92f; "circle" -> 0.6f; else -> 0.72f }
+        // 已在缓存里的图标直接画出（不做入场动画），避免浮层和原卡片之间闪一下
+        val m = Modifier.size(size * inner).let { if (cached == null) it.enterRise(0, 220, 0.dp) else it }
+        if (b != null) Image(
+            b, null, m, contentScale = ContentScale.Fit,
+            colorFilter = if (style == "mono") ColorFilter.tint(Ink) else null,
+        )
         else Text(
             (name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").take(1).ifEmpty { "?" }).uppercase(),
-            color = Muted, fontWeight = FontWeight.Black, fontSize = (size.value * 0.38f).sp,
+            color = if (bare) Ink else Muted, fontWeight = FontWeight.Black, fontSize = (size.value * (if (bare) 0.5f else 0.38f)).sp,
         )
     }
+}
+
+/** 策略组图标样式：圆角方形 / 圆形 / 无底 / 单色 / 隐藏 */
+object IconStyle {
+    val OPTIONS = listOf("square" to "方形", "circle" to "圆形", "plain" to "无底", "mono" to "单色", "none" to "隐藏")
+    var mode by mutableStateOf(runCatching { Prefs.get("px.icon") }.getOrNull() ?: "square")
+        private set
+    val show get() = mode != "none"
+    fun set(m: String) { mode = m; Prefs.set("px.icon", m) }
 }
