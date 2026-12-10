@@ -89,7 +89,7 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
     ) {
         Header(null, "Clarity", "基于 Concord 的代理") {
             RoundButton(Glyph.Doc, Card, Ink, desc = "运行日志", onClick = openLog)
-            RoundButton(Glyph.Refresh, Solid, OnSolid, desc = "刷新") { vm.homeRefresh() }
+            RoundButton(Glyph.Refresh, Card, Ink, desc = "刷新") { vm.homeRefresh() }
         }
 
         if (vm.coreInstalled == false) {
@@ -323,7 +323,7 @@ fun ProxiesScreen(vm: AppVm) {
         item(key = "header") {
             Header(sub, "节点") {
                 RoundButton(Glyph.Zap, Card, Ink, busy = vm.testing, desc = "测速") { vm.testAll(false) }
-                RoundButton(Glyph.Search, if (search) Solid else Card, if (search) OnSolid else Ink, desc = "搜索") { search = !search; if (!search) q = "" }
+                RoundButton(Glyph.Search, Card, Ink, desc = "搜索") { search = !search; if (!search) q = "" }
                 RoundButton(Glyph.Filter, Card, Ink, desc = "排序与筛选") { filterSheet = true }
             }
             Collapse(search) {
@@ -506,10 +506,10 @@ fun ConnsScreen(vm: AppVm) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Dim.Page, end = Dim.Page, bottom = navClearance())) {
         item(key = "header") {
             Header("${list.size} 个活动连接", "连接") {
-                RoundButton(if (vm.connsPaused) Glyph.Play else Glyph.Pause, if (vm.connsPaused) Orange else Card, if (vm.connsPaused) Color.White else Ink, desc = if (vm.connsPaused) "继续刷新" else "暂停刷新") {
+                RoundButton(if (vm.connsPaused) Glyph.Play else Glyph.Pause, Card, Ink, desc = if (vm.connsPaused) "继续刷新" else "暂停刷新") {
                     vm.connsPaused = !vm.connsPaused
                 }
-                RoundButton(Glyph.Close, RedSoft, Red, desc = "断开全部连接") { if (list.isNotEmpty()) askKill = true }
+                RoundButton(Glyph.Close, Card, Ink, desc = "断开全部连接") { if (list.isNotEmpty()) askKill = true }
             }
             SearchField(q, "搜索域名、IP、进程") { q = it }
             SpacerH(Dim.Gap)

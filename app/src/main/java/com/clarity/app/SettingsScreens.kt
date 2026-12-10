@@ -69,7 +69,7 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
     val appsCount = mp?.appsCount ?: 0
 
     RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance())) {
-        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Orange, Color.White, desc = "导入配置") { importSheet = true } }
+        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Card, Ink, desc = "导入配置") { importSheet = true } }
 
         // ---- 订阅（proxy-providers） ----
         val prov = vm.providers
@@ -653,7 +653,7 @@ fun LogsScreen(vm: AppVm, onBack: () -> Unit) {
                     vm.toast = "已复制"
                 }
             }
-            RoundButton(Glyph.Refresh, Solid, OnSolid, busy = tab == 2 && vm.selfTest == null && vm.selfTestMsg == "正在检查…", desc = "刷新") {
+            RoundButton(Glyph.Refresh, Card, Ink, busy = tab == 2 && vm.selfTest == null && vm.selfTestMsg == "正在检查…", desc = "刷新") {
                 when (tab) {
                     0 -> scope.launch { vm.pullLog() }
                     1 -> scope.launch { vm.loadEngineLog() }
