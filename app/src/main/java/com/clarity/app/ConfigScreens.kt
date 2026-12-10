@@ -155,16 +155,15 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
     LaunchedEffect(vm.cfgSaving) { if (!vm.cfgSaving && vm.cfgError != null) shakeN++ }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = Dim.Page)) {
-        SubHeader("config.yaml", { if (dirty) sheet = "leave" else onBack() }) { StatusPill("保存前校验 · 自动备份") }
+        SubHeader("config.yaml", { if (dirty) sheet = "leave" else onBack() })
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("导入配置链接", enabled = loaded != null) { sheet = "import" }
             Pill("添加订阅", enabled = !readOnly) { sheet = "sub" }
             Pill("备份/回滚") { vm.loadBackups(); sheet = "backups" }
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
         when {
             vm.cfgError != null -> Text(vm.cfgError!!, Modifier.shake(shakeN).fillMaxWidth().heightIn(max = 120.dp).clip(RoundedCornerShape(12.dp)).background(RedSoft).verticalScroll(rememberScrollState()).padding(10.dp), color = Red, fontSize = 12.sp)
-            loaded != null && value.text.length > MAX_EDIT -> Note("文件大于 500KB，已降级为只读预览。请用文本编辑器修改。", "warn")
+            loaded != null && value.text.length > MAX_EDIT -> Note("文件超过 500KB，只读。", "warn")
             dirty -> Text("● 未保存", Modifier.enterRise(0, Motion.FAST, 4.dp), color = Orange, fontSize = 12.sp)
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
@@ -204,20 +203,13 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
 
     when (sheet) {
         "leave" -> ConfirmSheet("放弃修改？", "配置的改动还没保存。", "放弃", danger = true, onDismiss = { sheet = null }) { onBack() }
-        "import" -> TextSheet(
-            "从链接导入完整配置", placeholder = "配置文件链接 (http/https)",
-            desc = "仅把内容载入编辑器，会替换当前编辑内容；确认后再点「保存」才写入。",
-            okText = if (vm.fetching) "拉取中…" else "拉取", busy = vm.fetching, keyboard = KeyboardType.Uri, message = vm.fetchMsg,
-            validate = { if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it)) "请填写有效的 http/https 链接" else null },
-            onDismiss = { if (!vm.fetching) sheet = null },
-        ) { u -> vm.fetchIntoEditor(u) { t -> value = TextFieldValue(t); sheet = null } }
         "sub" -> SubInsertSheet(onDismiss = { sheet = null }) { nm, url, iv ->
             val r = insertProvider(value.text, nm, url, iv)
             if (r == null) vm.toast = "已存在同名订阅：$nm"
             else {
                 value = TextFieldValue(r)
                 sheet = null
-                vm.toast = "已插入订阅 $nm，请在 proxy-groups 中通过 use: [$nm] 引用后保存"
+                vm.toast = "已插入 $nm，记得在策略组里 use: [$nm]"
             }
         }
         "backups" -> Sheet("备份 / 回滚", onDismiss = { sheet = null }) {
@@ -243,7 +235,7 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
     if (vm.askRollback) {
         ConfirmSheet(
             "回滚到保存前的配置？",
-            "新配置已通过校验，但内核未能正常启动。可回滚到最近一次备份（即保存前的版本）并重新启动。",
+            "新配置没能启动内核，可回到保存前的版本。",
             "回滚并重启", danger = true, onDismiss = { vm.askRollback = false },
         ) { vm.rollbackLatest() }
     }
@@ -255,12 +247,12 @@ private fun SubInsertSheet(onDismiss: () -> Unit, onInsert: (String, String, Int
     var url by remember { mutableStateOf("") }
     var iv by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
-    Sheet("添加订阅 (proxy-providers)", "点击「插入」只会把片段插入编辑器，由你确认后再保存。", onDismiss = onDismiss) {
-        InputField(name, "名称 (如 my-sub)") { name = it }
+    Sheet("添加订阅", "插入到编辑器，保存后生效。", onDismiss = onDismiss) {
+        InputField(name, "名称") { name = it }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
-        InputField(url, "订阅链接 URL", keyboard = KeyboardType.Uri) { url = it; err = null }
+        InputField(url, "订阅链接", keyboard = KeyboardType.Uri) { url = it; err = null }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
-        InputField(iv, "更新间隔秒 (默认 86400)", keyboard = KeyboardType.Number) { iv = it.filter { c -> c.isDigit() } }
+        InputField(iv, "更新间隔（秒，默认 86400）", keyboard = KeyboardType.Number) { iv = it.filter { c -> c.isDigit() } }
         err?.let { Text(it, Modifier.padding(top = 8.dp), color = Red, fontSize = 12.sp) }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -298,4 +290,39 @@ fun insertProvider(text: String, nm: String, url: String, iv: Int): String? {
         return lines.joinToString("\n")
     }
     return text.trimEnd() + "\n\nproxy-providers:\n" + entry
+}
+
+
+/** proxy-providers 里某个订阅块的 url 行：返回 (行号, 缩进, 当前值)；找不到返回 null */
+private fun providerUrlLine(lines: List<String>, nm: String): Triple<Int, String, String>? {
+    val top = lines.indexOfFirst { Regex("^proxy-providers:\\s*(#.*)?$").matches(it) }
+    if (top < 0) return null
+    val key = Regex("^(\\s+)[\"']?" + Regex.escape(nm) + "[\"']?:\\s*(#.*)?$")
+    var k = top + 1
+    var keyIndent = -1
+    while (k < lines.size && (lines[k].isBlank() || !Regex("^\\S").containsMatchIn(lines[k]))) {
+        val ln = lines[k]
+        val ind = ln.length - ln.trimStart().length
+        if (keyIndent < 0) {
+            key.find(ln)?.let { keyIndent = it.groupValues[1].length }
+        } else if (ln.isNotBlank()) {
+            if (ind <= keyIndent) break
+            Regex("^(\\s+)url:\\s*(.*?)\\s*$").find(ln)?.let {
+                val v = it.groupValues[2].replace(Regex("\\s+#.*$"), "").trim().removeSurrounding("\"").removeSurrounding("'")
+                return Triple(k, it.groupValues[1], v)
+            }
+        }
+        k++
+    }
+    return null
+}
+
+fun providerUrl(text: String, nm: String): String? = providerUrlLine(text.split('\n'), nm)?.third
+
+/** 改订阅链接：只替换该订阅的 url 行；找不到返回 null */
+fun replaceProviderUrl(text: String, nm: String, url: String): String? {
+    val lines = text.split('\n').toMutableList()
+    val (i, ind, _) = providerUrlLine(lines, nm) ?: return null
+    lines[i] = ind + "url: \"" + url.replace("\"", "\\\"") + "\""
+    return lines.joinToString("\n")
 }

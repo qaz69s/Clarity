@@ -68,13 +68,12 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
     LaunchedEffect(Unit) { vm.loadSettingsPage() }
     var importSheet by remember { mutableStateOf(false) }
     var subSheet by remember { mutableStateOf<Provider?>(null) }
-    var dnsSheet by remember { mutableStateOf(false) }
     val mp = vm.modePage
     val s = mp?.settings ?: emptyMap()
     val appsCount = mp?.appsCount ?: 0
 
     RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance())) {
-        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Orange, Color.White, desc = "导入订阅配置") { importSheet = true } }
+        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Orange, Color.White, desc = "导入配置") { importSheet = true } }
 
         // ---- 订阅（proxy-providers） ----
         val prov = vm.providers
@@ -84,7 +83,7 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
             prov == null -> EmptyCard("正在读取订阅…")
             names.isNullOrEmpty() -> BentoCard(Modifier.fillMaxWidth()) {
                 Text("未使用订阅", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
-                Text("未配置 proxy-providers，点 + 导入订阅。", color = Gray, fontSize = Type.Small)
+                Text("点 + 导入配置链接", color = Gray, fontSize = Type.Small)
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
                 names.forEach { p -> SubCard(p, vm.subsExit) { subSheet = p } }
@@ -95,18 +94,12 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
         SectionTitle("代理方式")
         SettingsCard {
             val mode = if (MODE_SHORT.containsKey(s["PROXY_MODE"])) s["PROXY_MODE"]!! else "tproxy"
-            NavRow("透明代理模式", "TUN / TPROXY / REDIRECT / 混合", MODE_SHORT[mode]) { open(Sub.Mode) }
-            InsetDivider()
-            NavRow("DNS 模式", "dns.enhanced-mode", DNSM[s["DNS_MODE"] ?: "config"] ?: s["DNS_MODE"], enabled = mp != null) { dnsSheet = true }
-            InsetDivider()
-            SwitchRow("代理 IPv6", if (s["PROXY_IPV6"] == "on") "IPv6 流量经过代理" else "关闭时阻断，防绕过", s["PROXY_IPV6"] == "on", mp != null && vm.modeBusy.isEmpty()) {
-                vm.modeSave(mapOf("PROXY_IPV6" to if (it) "on" else "off"), "restart")
-            }
+            NavRow("代理模式", null, MODE_SHORT[mode]) { open(Sub.Mode) }
             InsetDivider()
             val appm = when (s["APP_MODE"] ?: "off") {
-                "blacklist" -> "黑名单 · 已排除 $appsCount 个应用"
-                "whitelist" -> "白名单 · 仅 $appsCount 个应用经过代理"
-                else -> "未启用 · 全部走代理"
+                "blacklist" -> "排除 $appsCount 个应用"
+                "whitelist" -> "仅 $appsCount 个应用"
+                else -> "全部应用"
             }
             NavRow("分应用代理", appm, null, onClick = openModeApps)
         }
@@ -115,46 +108,60 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
         // ---- 模块 ----
         SectionTitle("模块")
         SettingsCard {
-            SwitchRow("开机自启", "service.sh 启动内核", s["ENABLE"] != "0", mp != null && vm.modeBusy.isEmpty()) { vm.modeSave(mapOf("ENABLE" to if (it) "1" else "0"), "") }
+            SwitchRow("开机自启", null, s["ENABLE"] != "0", mp != null && vm.modeBusy.isEmpty()) { vm.modeSave(mapOf("ENABLE" to if (it) "1" else "0"), "") }
             InsetDivider()
             val smd = mapOf("stop_on_match" to "名单内停止，其余启动", "start_on_match" to "仅名单内启动")
-            NavRow("Wi‑Fi 智能启停", if (s["SMART"] == "on") smd[s["SMART_MODE"]] ?: "已启用" else "按 Wi‑Fi 名单启停", if (s["SMART"] == "on") "已启用" else "未启用") { open(Sub.Smart) }
+            NavRow("Wi‑Fi 智能启停", if (s["SMART"] == "on") smd[s["SMART_MODE"]] else null, if (s["SMART"] == "on") "已启用" else "未启用") { open(Sub.Smart) }
             InsetDivider()
-            NavRow("编辑 config.yaml", "保存前校验，自动备份") { open(Sub.Editor) }
+            NavRow("编辑 config.yaml", if (vm.status.configValid == false) "未通过校验" else null) { open(Sub.Editor) }
             InsetDivider()
-            NavRow("日志与诊断", "运行日志、连通性自检、导出诊断") { open(Sub.Log) }
+            NavRow("日志与诊断") { open(Sub.Log) }
             InsetDivider()
-            NavRow("通用设置", "外观 · 守护 · 内核 · 面板") { open(Sub.More) }
+            NavRow("通用设置") { open(Sub.More) }
         }
         vm.modeLoadError?.let { SpacerH(8.dp); Note(it, "warn") }
         SpacerH(8.dp)
     }
 
-    if (dnsSheet) {
-        PickSheet(
-            "DNS 模式",
-            listOf(Triple("config", "沿用配置", "使用 config.yaml 中的设置"), Triple("fake-ip", "fake-ip", "返回虚拟地址，响应最快"), Triple("redir-host", "redir-host", "返回真实 IP，自动补充域名嗅探")),
-            s["DNS_MODE"] ?: "config", onDismiss = { dnsSheet = false },
-        ) { vm.modeSave(mapOf("DNS_MODE" to it), "restart") }
-    }
     if (importSheet) {
         TextSheet(
-            "导入订阅配置", placeholder = "https://…", desc = "下载 Clash / mihomo 配置替换 config.yaml，校验后自动备份，可回滚。",
-            okText = if (vm.importing) "正在下载" else "下载并替换配置", busy = vm.importing, keyboard = KeyboardType.Uri,
+            "导入配置", initial = Prefs.get("import.url") ?: "", placeholder = "https://…", desc = "替换 config.yaml，自动备份。",
+            okText = if (vm.importing) "正在导入" else "导入", busy = vm.importing, keyboard = KeyboardType.Uri,
             validate = { if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it)) "请输入 http(s) 链接" else null },
             onDismiss = { if (!vm.importing) importSheet = false },
-        ) { vm.importConfig(it) { importSheet = false } }
+        ) { vm.importConfig(it.trim()) { importSheet = false } }
     }
-    subSheet?.let { p ->
-        Sheet(p.name, "${p.proxies.size} 个节点 · " + (if (p.vehicleType == "HTTP") "远程订阅" else "本地文件") + agoUpdated(p.updatedAt).let { if (it.isNotEmpty()) " · $it" else "" }, onDismiss = { subSheet = null }) {
-            PrimaryButton(if (vm.updatingProvider == p.name) "正在更新" else "立即更新订阅", enabled = p.vehicleType == "HTTP", busy = vm.updatingProvider == p.name) {
-                vm.updateProvider(p.name) { subSheet = null }
-            }
+    subSheet?.let { p -> SubSheet(vm, p) { subSheet = null } }
+}
+
+/** 订阅详情：可改链接（写回 config.yaml 并重启）、立即更新 */
+@Composable
+private fun SubSheet(vm: AppVm, p: Provider, onDismiss: () -> Unit) {
+    val remote = p.vehicleType == "HTTP"
+    val cur = vm.providerUrls[p.name]
+    var url by remember(cur) { mutableStateOf(cur ?: "") }
+    var err by remember { mutableStateOf<String?>(null) }
+    val busy = vm.updatingProvider == p.name
+    Sheet(p.name, "${p.proxies.size} 个节点" + agoUpdated(p.updatedAt).let { if (it.isNotEmpty()) " · $it" else "" }, onDismiss = { if (!busy) onDismiss() }) {
+        if (remote && cur != null) {
+            InputField(url, "订阅链接", keyboard = KeyboardType.Uri) { url = it; err = null }
+            err?.let { Text(it, Modifier.padding(top = 6.dp), color = Red, fontSize = 12.sp) }
+            SpacerH(12.dp)
+        }
+        val changed = remote && cur != null && url.trim() != cur
+        PrimaryButton(
+            when { busy -> "正在更新"; changed -> "保存并更新"; else -> "立即更新" },
+            enabled = remote && !busy, busy = busy,
+        ) {
+            if (changed) {
+                val u = url.trim()
+                if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(u)) err = "请输入 http(s) 链接"
+                else vm.editProviderUrl(p.name, u, onDismiss)
+            } else vm.updateProvider(p.name, onDismiss)
         }
     }
 }
 
-private val DNSM = mapOf("config" to "沿用配置", "fake-ip" to "fake-ip", "redir-host" to "redir-host")
 
 // ======================= 代理模式（mode.js） =======================
 
@@ -202,7 +209,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
                 InsetDivider()
                 NavRow("DNS 模式", null, DNSM_LONG.firstOrNull { it.first == (S["DNS_MODE"] ?: "config") }?.second ?: "沿用配置") { sheet = "dns" }
                 InsetDivider()
-                NavRow("查看调整内容", "与 config.yaml 的差异") { vm.loadDiff(); sheet = "diff" }
+                NavRow("查看调整内容", null) { vm.loadDiff(); sheet = "diff" }
             }
         }
 
@@ -227,7 +234,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
             }
         }
         SpacerH(Dim.Gap)
-        SettingsCard { NavRow("连通性自检", "端口 · 规则 · 路由 · 命中") { vm.runSelfTest(); sheet = "selftest" } }
+        SettingsCard { NavRow("连通性自检", null) { vm.runSelfTest(); sheet = "selftest" } }
 
         // ---- 流量范围 ----
         SectionTitle("流量范围")
@@ -237,7 +244,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
                 vm.modeSave(mapOf("DNS_HIJACK" to if (it) "on" else "off"), "reload")
             }
             InsetDivider()
-            SwitchRow("代理 IPv6", "关闭时 IPv6 流量直连；开启后入站端口对局域网开放", S["PROXY_IPV6"] == "on") {
+            SwitchRow("代理 IPv6", "关闭时 IPv6 直连", S["PROXY_IPV6"] == "on") {
                 vm.modeSave(mapOf("PROXY_IPV6" to if (it) "on" else "off"), if (ov) "restart" else "reload")
             }
             InsetDivider()
@@ -248,11 +255,11 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
             }
             if (S["PROXY_IPV6"] != "on") {
                 InsetDivider()
-                SwitchRow("阻止 IPv6 绕过", "阻断公网 IPv6，回落 IPv4", S["IPV6_BLOCK"] != "off") { vm.modeSave(mapOf("IPV6_BLOCK" to if (it) "on" else "off"), "reload") }
+                SwitchRow("阻止 IPv6 绕过", "回落 IPv4", S["IPV6_BLOCK"] != "off") { vm.modeSave(mapOf("IPV6_BLOCK" to if (it) "on" else "off"), "reload") }
             }
             if (m == "redirect") {
                 InsetDivider()
-                SwitchRow("阻止 QUIC", "阻断 UDP 443，回落 TCP 走代理", S["QUIC_BLOCK"] != "off") { vm.modeSave(mapOf("QUIC_BLOCK" to if (it) "on" else "off"), "reload") }
+                SwitchRow("阻止 QUIC", "回落 TCP", S["QUIC_BLOCK"] != "off") { vm.modeSave(mapOf("QUIC_BLOCK" to if (it) "on" else "off"), "reload") }
             }
         }
 
@@ -278,7 +285,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
             }
             NavRow("内核运行组", "跳过内核自身流量，防回环", "GID " + (S["CORE_GID"] ?: "3005"), mono = true)
             InsetDivider()
-            NavRow("routing-mark", "取自 config.yaml，一般无需设置", P?.str("routing_mark")?.takeIf { it.isNotEmpty() && it != "0" } ?: "未设置", mono = true)
+            NavRow("routing-mark", "一般无需设置", P?.str("routing_mark")?.takeIf { it.isNotEmpty() && it != "0" } ?: "未设置", mono = true)
         }
         }
     }
@@ -547,10 +554,10 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
             InsetDivider()
             SwitchRow("看门狗", "内核异常退出后自动拉起", S["WATCHDOG"] != "off", vm.settingsLoaded) { vm.setSettingAsync(mapOf("WATCHDOG" to if (it) "on" else "off")) }
             InsetDivider()
-            NavRow("重启上限", "10 分钟内超过该次数将自动停用", (S["WATCHDOG_MAX_RESTART"] ?: "3") + " 次", enabled = vm.settingsLoaded) { sheet = "max" }
+            NavRow("重启上限", "10 分钟内超过即停用", (S["WATCHDOG_MAX_RESTART"] ?: "3") + " 次", enabled = vm.settingsLoaded) { sheet = "max" }
         }
         SpacerH(Dim.Gap)
-        Note("iptables 模式下，即使关闭看门狗，内核退出时模块仍会自动移除代理规则，避免断网。")
+        Note("关闭后内核退出时仍会自动清理规则，不会断网。")
 
         // ---- 内核与配置 ----
         SectionTitle("内核与配置")
@@ -562,17 +569,13 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
                 if (vm.updating == "core") "正在更新…" else null, enabled = vm.updating == null, busy = vm.updating == "core",
             ) { vm.runUpdate("core") }
             InsetDivider()
-            NavRow("更新 GeoData", "geoip.dat · geosite.dat · country.mmdb", if (vm.updating == "geodata") "正在更新…" else null, enabled = vm.updating == null, busy = vm.updating == "geodata") { vm.runUpdate("geodata") }
-            InsetDivider()
-            NavRow("编辑 config.yaml", when (st.configValid) { true -> "当前配置已通过校验"; false -> "当前配置未通过校验"; null -> "将在下次启动时校验" }) { openSub(Sub.Editor) }
-            InsetDivider()
-            NavRow("日志与诊断", "运行日志、诊断信息导出") { openSub(Sub.Log) }
+            NavRow("更新 GeoData", null, if (vm.updating == "geodata") "正在更新…" else null, enabled = vm.updating == null, busy = vm.updating == "geodata") { vm.runUpdate("geodata") }
         }
 
         // ---- 控制面板 ----
         SectionTitle("控制面板")
         SettingsCard {
-            NavRow("打开在线面板", "Concord 无内置面板，打开 metacubexd 并自动连接控制器") { vm.openPanel(openUrl) }
+            NavRow("打开在线面板", "metacubexd") { vm.openPanel(openUrl) }
         }
 
         // ---- 关于 ----
@@ -589,7 +592,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
             NavRow("内置模块", null, BuildConfig.MODULE_VERSION, mono = true)
         }
         SpacerH(Dim.Gap)
-        Note("模块不会修改 config.yaml。启用「按模式调整配置」时，内核使用基于它生成的运行副本，仅调整当前模式必需的字段。")
+        Note("不会改动 config.yaml，只调整运行副本。")
     }
 
     when (sheet) {

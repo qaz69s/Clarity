@@ -672,6 +672,33 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var subsMsg by mutableStateOf<String?>(null)
     var subsExit by mutableStateOf<String?>(null)
     var updatingProvider by mutableStateOf<String?>(null)
+    /** 订阅名 -> config.yaml 里的链接（用于编辑） */
+    var providerUrls by mutableStateOf<Map<String, String>>(emptyMap())
+
+    private fun readProviderUrls(names: List<String>) = viewModelScope.launch {
+        try {
+            val t = Root.configLoad().first
+            providerUrls = names.mapNotNull { n -> providerUrl(t, n)?.let { n to it } }.toMap()
+        } catch (_: Exception) { }
+    }
+
+    /** 改订阅链接：写回 config.yaml（自动备份）→ 重启内核 → 刷新 */
+    fun editProviderUrl(name: String, url: String, done: () -> Unit) {
+        updatingProvider = name
+        viewModelScope.launch {
+            try {
+                val (t, md5) = Root.configLoad()
+                val nt = replaceProviderUrl(t, name, url)
+                if (nt == null) { say("没在配置里找到 $name 的链接"); return@launch }
+                val r = Root.configSave(nt, md5)
+                if (r.optString("status") != "ok") { say(r.str("message") ?: r.str("error")?.takeLast(200) ?: "保存失败"); return@launch }
+                Root.restart()
+                say("链接已更新")
+                done()
+                loadSubs()
+            } catch (e: Exception) { say("保存失败：" + err(e)) } finally { updatingProvider = null }
+        }
+    }
 
     fun loadSubs() = viewModelScope.launch {
         try {
@@ -688,6 +715,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             subsExit = cur
             providers = Provider.listFrom(pv)
             subsMsg = null
+            readProviderUrls(providers!!.filter { it.vehicleType == "HTTP" }.map { it.name })
         } catch (e: Exception) {
             subsMsg = "无法读取订阅：" + err(e)
         }
@@ -714,7 +742,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 // config.sh fetch 只下载并校验（run/fetch.yaml），再走 save 才真正替换
                 val txt = Root.configLoad(r.optString("path")).first
                 val s = Root.configSave(txt, null)
-                if (s.optString("status") == "ok") { say("配置已更新，重启内核后生效"); done() }
+                if (s.optString("status") == "ok") { Prefs.set("import.url", url); say("配置已更新，重启内核后生效"); done() }
                 else say(s.str("message") ?: s.str("error")?.takeLast(200) ?: "导入失败")
             } catch (e: Exception) { say("导入失败：" + err(e)) } finally { importing = false }
         }
