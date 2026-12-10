@@ -101,7 +101,7 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
                 "whitelist" -> "仅 $appsCount 个应用"
                 else -> "全部应用"
             }
-            NavRow("分应用代理", appm, null, onClick = openModeApps)
+            NavRow("分应用代理", null, appm, onClick = openModeApps)
         }
         Collapse(vm.modeBusy.isNotEmpty()) { Text(vm.modeBusy, Modifier.padding(top = 6.dp).pulseAlpha(true, 0.5f, 1000), color = Amber, fontSize = Type.Small) }
 
@@ -110,10 +110,9 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
         SettingsCard {
             SwitchRow("开机自启", null, s["ENABLE"] != "0", mp != null && vm.modeBusy.isEmpty()) { vm.modeSave(mapOf("ENABLE" to if (it) "1" else "0"), "") }
             InsetDivider()
-            val smd = mapOf("stop_on_match" to "名单内停止，其余启动", "start_on_match" to "仅名单内启动")
-            NavRow("Wi‑Fi 智能启停", if (s["SMART"] == "on") smd[s["SMART_MODE"]] else null, if (s["SMART"] == "on") "已启用" else "未启用") { open(Sub.Smart) }
+            NavRow("Wi‑Fi 智能启停", null, if (s["SMART"] == "on") "已启用" else "未启用") { open(Sub.Smart) }
             InsetDivider()
-            NavRow("编辑 config.yaml", if (vm.status.configValid == false) "未通过校验" else null) { open(Sub.Editor) }
+            NavRow("编辑 config.yaml", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
             InsetDivider()
             NavRow("日志与诊断") { open(Sub.Log) }
             InsetDivider()
@@ -204,7 +203,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
         // ---- 运行配置 ----
         SectionTitle("运行配置")
         SettingsCard {
-            SwitchRow("按模式调整配置", "生成运行副本，不改原文件", ov) { vm.modeSave(mapOf("CONFIG_OVERRIDE" to if (it) "on" else "off"), "restart") }
+            SwitchRow("按模式调整配置", null, ov) { vm.modeSave(mapOf("CONFIG_OVERRIDE" to if (it) "on" else "off"), "restart") }
             if (ov) {
                 InsetDivider()
                 NavRow("DNS 模式", null, DNSM_LONG.firstOrNull { it.first == (S["DNS_MODE"] ?: "config") }?.second ?: "沿用配置") { sheet = "dns" }
@@ -216,21 +215,21 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
         // ---- 入站端口 ----
         SectionTitle("入站端口")
         // (标签, settings 键, 当前值, 默认值)；null 键 = 只读行
-        data class PortRow(val label: String, val key: String?, val desc: String, val value: String?, val mono: Boolean)
+        data class PortRow(val label: String, val key: String?, val value: String?, val mono: Boolean)
         val portRows = buildList {
             fun port(label: String, key: String, cur0: String?, def: Int) {
                 val cur = cur0 ?: if (ov) (S[key] ?: def.toString()) else null
-                add(PortRow(label, if (ov) "$key:$def" else null, if (ov) "未设置时用模块默认值" else "取自 config.yaml", cur ?: "未设置", cur != null))
+                add(PortRow(label, if (ov) "$key:$def" else null, cur ?: "未设置", cur != null))
             }
             if (m == "tproxy") port("tproxy-port", "TPROXY_PORT", pi("tproxy_port"), 7893)
             if (m == "redirect" || m == "mixed") port("redir-port", "REDIR_PORT", pi("redir_port"), 7892)
-            if (m == "tun" || m == "mixed") add(PortRow("TUN 网卡", null, if (ov) "auto-route 关闭，由模块接管路由" else "取自 config.yaml 的 tun.device", S["TUN_DEVICE"] ?: "clarity0", true))
-            add(PortRow("DNS 监听", null, "dns.listen", pi("dns_port")?.let { ":$it" } ?: "未设置", pi("dns_port") != null))
+            if (m == "tun" || m == "mixed") add(PortRow("TUN 网卡", null, S["TUN_DEVICE"] ?: "clarity0", true))
+            add(PortRow("DNS 监听", null, pi("dns_port")?.let { ":$it" } ?: "未设置", pi("dns_port") != null))
         }
         SettingsCard {
             portRows.forEachIndexed { i, r ->
                 if (i > 0) InsetDivider()
-                NavRow(r.label, r.desc, r.value, mono = r.mono, onClick = r.key?.let { k -> { sheet = "port:$k:${r.label}" } })
+                NavRow(r.label, null, r.value, mono = r.mono, onClick = r.key?.let { k -> { sheet = "port:$k:${r.label}" } })
             }
         }
         SpacerH(Dim.Gap)
@@ -239,27 +238,26 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
         // ---- 流量范围 ----
         SectionTitle("流量范围")
         SettingsCard {
-            val dnsPort = pi("dns_port")
-            SwitchRow("DNS 劫持", if (dnsPort != null) "将 53 端口查询重定向至 :$dnsPort" else "需在 config.yaml 设置 dns.listen", S["DNS_HIJACK"] != "off") {
+            SwitchRow("DNS 劫持", null, S["DNS_HIJACK"] != "off") {
                 vm.modeSave(mapOf("DNS_HIJACK" to if (it) "on" else "off"), "reload")
             }
             InsetDivider()
-            SwitchRow("代理 IPv6", "关闭时 IPv6 直连", S["PROXY_IPV6"] == "on") {
+            SwitchRow("代理 IPv6", null, S["PROXY_IPV6"] == "on") {
                 vm.modeSave(mapOf("PROXY_IPV6" to if (it) "on" else "off"), if (ov) "restart" else "reload")
             }
             InsetDivider()
-            SwitchRow("局域网直连", "私有 / 保留地址直连", S["BYPASS_LAN"] != "off") { vm.modeSave(mapOf("BYPASS_LAN" to if (it) "on" else "off"), "reload") }
+            SwitchRow("局域网直连", null, S["BYPASS_LAN"] != "off") { vm.modeSave(mapOf("BYPASS_LAN" to if (it) "on" else "off"), "reload") }
             InsetDivider()
-            SwitchRow("代理共享网络", "热点 · USB · 蓝牙", S["PROXY_HOTSPOT"] == "on") {
+            SwitchRow("代理共享网络", null, S["PROXY_HOTSPOT"] == "on") {
                 vm.modeSave(mapOf("PROXY_HOTSPOT" to if (it) "on" else "off"), if (ov) "restart" else "reload")
             }
             if (S["PROXY_IPV6"] != "on") {
                 InsetDivider()
-                SwitchRow("阻止 IPv6 绕过", "回落 IPv4", S["IPV6_BLOCK"] != "off") { vm.modeSave(mapOf("IPV6_BLOCK" to if (it) "on" else "off"), "reload") }
+                SwitchRow("阻止 IPv6 绕过", null, S["IPV6_BLOCK"] != "off") { vm.modeSave(mapOf("IPV6_BLOCK" to if (it) "on" else "off"), "reload") }
             }
             if (m == "redirect") {
                 InsetDivider()
-                SwitchRow("阻止 QUIC", "回落 TCP", S["QUIC_BLOCK"] != "off") { vm.modeSave(mapOf("QUIC_BLOCK" to if (it) "on" else "off"), "reload") }
+                SwitchRow("阻止 QUIC", null, S["QUIC_BLOCK"] != "off") { vm.modeSave(mapOf("QUIC_BLOCK" to if (it) "on" else "off"), "reload") }
             }
         }
 
@@ -270,7 +268,7 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
             NavRow("代理范围", null, APPM.firstOrNull { it.first == appm }?.second ?: "全部应用") { sheet = "appmode" }
             if (appm != "off") {
                 InsetDivider()
-                NavRow("应用名单", "按包名匹配，含所有用户", "${mp.appsCount} 个应用") { vm.loadApps(); sheet = "apps" }
+                NavRow("应用名单", null, "${mp.appsCount} 个应用") { vm.loadApps(); sheet = "apps" }
             }
         }
 
@@ -283,9 +281,9 @@ fun ModeScreen(vm: AppVm, focusApps: Boolean, onBack: () -> Unit) {
                 NavRow("策略路由表", null, S["ROUTE_TABLE"] ?: "2024", mono = true) { sheet = "table" }
                 InsetDivider()
             }
-            NavRow("内核运行组", "跳过内核自身流量，防回环", "GID " + (S["CORE_GID"] ?: "3005"), mono = true)
+            NavRow("内核运行组", null, "GID " + (S["CORE_GID"] ?: "3005"), mono = true)
             InsetDivider()
-            NavRow("routing-mark", "一般无需设置", P?.str("routing_mark")?.takeIf { it.isNotEmpty() && it != "0" } ?: "未设置", mono = true)
+            NavRow("routing-mark", null, P?.str("routing_mark")?.takeIf { it.isNotEmpty() && it != "0" } ?: "未设置", mono = true)
         }
         }
     }
@@ -490,7 +488,7 @@ fun SmartScreen(vm: AppVm, onBack: () -> Unit) {
             InsetDivider()
             NavRow("无网络连接", null, actLabel(S["SMART_ON_NO_NET"] ?: "keep")) { sheet = "nonet" }
             InsetDivider()
-            NavRow("切换防抖", "网络稳定后再执行", (S["SMART_DEBOUNCE"] ?: "3") + " 秒") { sheet = "debounce" }
+            NavRow("切换防抖", null, (S["SMART_DEBOUNCE"] ?: "3") + " 秒") { sheet = "debounce" }
         }
         SpacerH(Dim.Gap)
         Note("SSID 可被仿冒，勿作安全策略。")
@@ -540,7 +538,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
         SpacerH(10.dp)
         SettingsCard {
             NavRow(
-                "动画效果", "系统关闭动画时随之关闭；持续卡顿时自动降级",
+                "动画效果", null,
                 if (Motion.systemReduce) "已随系统关闭" else MOT.firstOrNull { it.first == ThemeState.motion }?.second ?: "标准",
             ) { sheet = "motion" }
         }
@@ -550,11 +548,11 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
         SettingsCard {
             SwitchRow("开机自动启动", null, S["ENABLE"] != "0", vm.settingsLoaded) { vm.setSettingAsync(mapOf("ENABLE" to if (it) "1" else "0")) }
             InsetDivider()
-            NavRow("启动延迟", "开机完成后等待的时间", (S["BOOT_DELAY"] ?: "10") + " 秒", enabled = vm.settingsLoaded) { sheet = "delay" }
+            NavRow("启动延迟", null, (S["BOOT_DELAY"] ?: "10") + " 秒", enabled = vm.settingsLoaded) { sheet = "delay" }
             InsetDivider()
-            SwitchRow("看门狗", "内核异常退出后自动拉起", S["WATCHDOG"] != "off", vm.settingsLoaded) { vm.setSettingAsync(mapOf("WATCHDOG" to if (it) "on" else "off")) }
+            SwitchRow("看门狗", null, S["WATCHDOG"] != "off", vm.settingsLoaded) { vm.setSettingAsync(mapOf("WATCHDOG" to if (it) "on" else "off")) }
             InsetDivider()
-            NavRow("重启上限", "10 分钟内超过即停用", (S["WATCHDOG_MAX_RESTART"] ?: "3") + " 次", enabled = vm.settingsLoaded) { sheet = "max" }
+            NavRow("重启上限", null, "10 分钟内 " + (S["WATCHDOG_MAX_RESTART"] ?: "3") + " 次", enabled = vm.settingsLoaded) { sheet = "max" }
         }
         SpacerH(Dim.Gap)
         Note("关闭后内核退出时仍会自动清理规则，不会断网。")
@@ -565,8 +563,8 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
             val verOk = st.version.isNotEmpty() && st.version != "not installed"
             NavRow(
                 "内核更新",
-                if (verOk) "当前 ${st.version} · " + (if (S["CORE_CHANNEL"] == "prerelease") "预发布通道" else "正式版通道") else "尚未安装内核",
-                if (vm.updating == "core") "正在更新…" else null, enabled = vm.updating == null, busy = vm.updating == "core",
+                null,
+                if (vm.updating == "core") "正在更新…" else if (verOk) st.version.substringBefore('-') + " · " + (if (S["CORE_CHANNEL"] == "prerelease") "预发布" else "正式版") else "未安装", enabled = vm.updating == null, busy = vm.updating == "core",
             ) { vm.runUpdate("core") }
             InsetDivider()
             NavRow("更新 GeoData", null, if (vm.updating == "geodata") "正在更新…" else null, enabled = vm.updating == null, busy = vm.updating == "geodata") { vm.runUpdate("geodata") }
@@ -575,7 +573,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
         // ---- 控制面板 ----
         SectionTitle("控制面板")
         SettingsCard {
-            NavRow("打开在线面板", "metacubexd") { vm.openPanel(openUrl) }
+            NavRow("打开在线面板", null, "metacubexd") { vm.openPanel(openUrl) }
         }
 
         // ---- 关于 ----
@@ -583,7 +581,7 @@ fun MoreScreen(vm: AppVm, openSub: (Sub) -> Unit, openUrl: (String) -> Unit, onB
         SettingsCard {
             NavRow("外部控制器", null, st.controller.ifEmpty { "未配置" }, mono = st.controller.isNotEmpty())
             InsetDivider()
-            NavRow("控制器连接", "节点、连接页的数据通道", vm.ctlModeText)
+            NavRow("控制器连接", null, vm.ctlModeText)
             InsetDivider()
             NavRow("数据目录", null, Root.DATA, mono = true)
             InsetDivider()
