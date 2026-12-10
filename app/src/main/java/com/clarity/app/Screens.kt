@@ -283,8 +283,6 @@ fun ProxiesScreen(vm: AppVm) {
     var search by rememberSaveable { mutableStateOf(false) }
     var q by rememberSaveable { mutableStateOf("") }
     var filterSheet by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
     val listState = rememberLazyListState()
     var lastTouch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) lastTouch = System.currentTimeMillis() }
@@ -324,14 +322,9 @@ fun ProxiesScreen(vm: AppVm) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Dim.Page, end = Dim.Page, bottom = navClearance())) {
         item(key = "header") {
             Header(sub, "节点") {
-                RoundButton(Glyph.Zap, Orange, Color.White, busy = vm.testing, desc = "测速", pulse = true) { vm.testAll(false) }
+                RoundButton(Glyph.Zap, Card, Ink, busy = vm.testing, desc = "测速") { vm.testAll(false) }
                 RoundButton(Glyph.Search, if (search) Solid else Card, if (search) OnSolid else Ink, desc = "搜索") { search = !search; if (!search) q = "" }
                 RoundButton(Glyph.Filter, Card, Ink, desc = "排序与筛选") { filterSheet = true }
-                // ··· 视图菜单：按钮本身溢出成玻璃菜单，打开时按钮让位
-                Box(
-                    Modifier.onGloballyPositioned { menuAnchor = it.boundsInRoot() }
-                        .graphicsLayer { alpha = if (menuOpen) 0f else 1f },
-                ) { RoundButton(Glyph.More, Card, Ink, desc = "视图") { menuOpen = true } }
             }
             Collapse(search) {
                 Column {
@@ -383,14 +376,14 @@ fun ProxiesScreen(vm: AppVm) {
         }
     }
 
-    MorphMenu(
-        open = menuOpen, anchor = menuAnchor, options = PxView.OPTIONS, selected = PxView.mode,
-        onDismiss = { menuOpen = false }, onPick = { PxView.set(it) },
-    )
   }
 
     if (filterSheet) {
         Sheet("排序与显示", onDismiss = { filterSheet = false }) {
+            Label("卡片样式")
+            SpacerH(8.dp)
+            Segmented(PxView.OPTIONS.map { it.second }, PxView.OPTIONS.indexOfFirst { it.first == PxView.mode }.coerceAtLeast(0)) { PxView.set(PxView.OPTIONS[it].first) }
+            SpacerH(14.dp)
             Label("排序")
             SpacerH(8.dp)
             val sorts = listOf("default", "delay", "name")
