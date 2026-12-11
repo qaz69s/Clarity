@@ -97,9 +97,9 @@ internal fun GroupTile(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: 
 
 /** 小卡片第二行：当前节点 + 右侧延迟数字（与节点卡同样的配色）；浮层头部用同一个，收回时逐像素对齐 */
 @Composable
-internal fun TileSub(now: String, ms: Int?, numAlpha: () -> Float = { 1f }) {
+internal fun TileSub(now: String, ms: Int?, textMod: Modifier = Modifier, numAlpha: () -> Float = { 1f }) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(now, Modifier.weight(1f), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(now, Modifier.weight(1f).then(textMod), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (ms != null) {
             SpacerW(6.dp)
             Text(
