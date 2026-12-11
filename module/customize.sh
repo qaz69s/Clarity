@@ -35,6 +35,13 @@ if [ -d "$OLD_DATA" ] && [ ! -e "$DATA_DIR" ]; then
   for _f in "$DATA_DIR/settings.ini" "$DATA_DIR/config.yaml"; do
     [ -f "$_f" ] && sed -i "s#$OLD_DATA#$DATA_DIR#g" "$_f"
   done
+  rm -f "$DATA_DIR"/logs/mihomo-tun.log* 2>/dev/null
+fi
+
+# ---- 2c. 模块 id 从 mihomo-tun 改为 Clarity：旧模块下次重启时由管理器移除 ----
+if [ -d /data/adb/modules/mihomo-tun ]; then
+  touch /data/adb/modules/mihomo-tun/remove
+  ui_print "- Old module mihomo-tun will be removed on reboot"
 fi
 
 # ---- 3. Create user data directory (config lives here, module never edits) -
@@ -92,7 +99,8 @@ set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
 # concord binary: CI bundles the latest upstream build into bin/. Fallback: keep a previously installed one.
 # (An old bin/mihomo is NOT carried over: this build runs Concord.)
-_OLD=/data/adb/modules/mihomo-tun/bin
+_OLD=/data/adb/modules/Clarity/bin
+[ -f "$_OLD/concord" ] || _OLD=/data/adb/modules/mihomo-tun/bin
 if [ -f "$MODPATH/bin/concord" ]; then
   set_perm "$MODPATH/bin/concord" 0 0 0755
 elif [ -f "$_OLD/concord" ]; then
@@ -105,7 +113,7 @@ else
   ui_print "- 未内置 Concord 内核（官方暂无 Android 可执行文件）"
   ui_print "  放到 $MODPATH/bin/concord，或在 settings.ini 填 CORE_URL / CORE_REPO"
   ui_print "  再到 Clarity App 里点「下载内核」，或运行:"
-  ui_print "  sh /data/adb/modules/mihomo-tun/scripts/update.sh core"
+  ui_print "  sh /data/adb/modules/Clarity/scripts/update.sh core"
 fi
 # old mihomo caches would mislabel the version / validation
 rm -f "$DATA_DIR/run/version.cache" "$DATA_DIR/run/version.full" "$DATA_DIR/run/validate.cache" 2>/dev/null

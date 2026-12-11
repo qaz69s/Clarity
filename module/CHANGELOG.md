@@ -6,6 +6,7 @@
 5. 托管配置：设置页可填配置链接，整份 config.yaml 从这里拉取；可改链接 / 名称，按 6 小时 / 12 小时 / 每天 / 3 天自动更新或手动更新（scripts/sub.sh，模块后台按计划运行，不依赖 App）。更新前校验、自动备份，内容没变不重启；服务器返回 subscription-userinfo 时显示流量和到期。编辑器里「添加节点订阅」插入的 proxy-providers 在自动更新时保留。
 6. 订阅管理：设置页一行「订阅管理」进入二级页，可存多个订阅、切换使用哪个、改名、改链接、单独设自动更新、删除；旧的单个托管配置自动迁移为第一个订阅。
 7. 数据目录改为 /data/adb/Clarity：刷入时自动把 /data/adb/mihomo-tun 整个搬过来（settings.ini、config.yaml 里的旧路径一并改掉），重启后清掉旧目录。
+8. 模块 id 改为 Clarity（/data/adb/modules/Clarity）：刷入后旧的 mihomo-tun 模块在重启时自动移除，数据自动迁移；模块日志改名 logs/module.log。
 4. 刷入新模块时，settings.ini 里旧的 CORE_REPO=qaz69s/concord 自动改成 qaz69s/Clarity；删掉不再需要的 extras/build-concord-android.yaml。旧版 App 仍从 qaz69s/concord 查更新，需手动装一次新 App。
 
 # v2.1.4-concord TUN / 混合模式节点超时

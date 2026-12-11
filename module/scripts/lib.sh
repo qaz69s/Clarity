@@ -3,13 +3,13 @@
 # Depends on: toybox/busybox base commands only. No bashisms.
 # Sourced by every other script. Idempotent.
 
-MODDIR_DEFAULT=/data/adb/modules/mihomo-tun
+MODDIR_DEFAULT=/data/adb/modules/Clarity
 DATA_DIR=/data/adb/Clarity
 
 SETTINGS="$DATA_DIR/settings.ini"
 RUN_DIR="$DATA_DIR/run"
 LOG_DIR="$DATA_DIR/logs"
-LOG_FILE="$LOG_DIR/mihomo-tun.log"
+LOG_FILE="$LOG_DIR/module.log"
 PID_FILE="$RUN_DIR/core.pid"
 STATE_FILE="$RUN_DIR/state"          # stopped | running | paused_by_smart | disabled
 BOOT_MARK="$RUN_DIR/boot.mark"       # anti-brick: "last boot started but not completed"

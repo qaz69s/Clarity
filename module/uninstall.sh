@@ -2,7 +2,7 @@
 # uninstall.sh — stop process; keep user data by default (ask-style: leave data dir).
 # Runs when the module is removed.
 
-DIR=/data/adb/modules/mihomo-tun/scripts
+DIR=/data/adb/modules/Clarity/scripts
 [ -d "$DIR" ] || DIR=/data/adb/Clarity/scripts
 [ -f "$DIR/smart.sh" ] && "$DIR/smart.sh" kill >/dev/null 2>&1
 if [ -f "$DIR/core.sh" ]; then

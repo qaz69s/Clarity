@@ -22,9 +22,9 @@
 
 ## 安装
 
-1. 在 Magisk / KernelSU / APatch 管理器中刷入本模块（模块 id 仍为 `mihomo-tun`，可直接覆盖升级）。
+1. 在 Magisk / KernelSU / APatch 管理器中刷入本模块（模块 id 为 `Clarity`；装过旧版 `mihomo-tun` 的会自动替换并迁移数据）。
 2. 首次安装会在 `/data/adb/Clarity/` 放一个**示例** `config.yaml`，**请替换为你自己的配置**。
-3. 内核：模块包已内置最新的 Concord 内核（qaz69s/Clarity 每天跟上游 concord-net/concord 编译一次，发在本仓库 Release）。在 App 里「检查/更新内核」或运行 `sh /data/adb/modules/mihomo-tun/scripts/update.sh core` 会从 `CORE_REPO`（默认 `qaz69s/Clarity`）取最新内核；也可在 `settings.ini` 设 `CORE_URL` 直链（支持 .tar.gz / .gz / 裸文件）。
+3. 内核：模块包已内置最新的 Concord 内核（qaz69s/Clarity 每天跟上游 concord-net/concord 编译一次，发在本仓库 Release）。在 App 里「检查/更新内核」或运行 `sh /data/adb/modules/Clarity/scripts/update.sh core` 会从 `CORE_REPO`（默认 `qaz69s/Clarity`）取最新内核；也可在 `settings.ini` 设 `CORE_URL` 直链（支持 .tar.gz / .gz / 裸文件）。
 4. 重启，或用管理器的动作按钮/首页电源键启动。
 
 ## 目录
