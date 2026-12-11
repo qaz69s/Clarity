@@ -20,6 +20,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -312,9 +320,11 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
                     val dir = if (targetState.order >= initialState.order) 1 else -1
                     ContentTransform(
                         // 旧页先快速淡出，新页稍后再进，两页不重叠（避免上一页的卡片底色在新页上闪）
-                        targetContentEnter = fadeIn(tween(Motion.BASE, delayMillis = 90, easing = Motion.EaseOut)) +
-                            slideInHorizontally(tween(Motion.BASE, delayMillis = 90, easing = Motion.EaseOut)) { dir * px12 },
-                        initialContentExit = fadeOut(tween(90, easing = Motion.EaseIn)),
+                        // 新页跟着底栏胶囊同方向滑入；旧页往反方向轻推并快速淡出，两页方向一致、不重叠
+                        targetContentEnter = fadeIn(tween(Motion.BASE - 40, delayMillis = 70, easing = Motion.EaseOut)) +
+                            slideInHorizontally(tween(Motion.BASE + 40, delayMillis = 70, easing = Motion.EaseOut)) { dir * px12 * 2 },
+                        initialContentExit = fadeOut(tween(90, easing = Motion.EaseIn)) +
+                            slideOutHorizontally(tween(110, easing = Motion.EaseIn)) { -dir * px12 / 2 },
                         targetContentZIndex = if (dir > 0) 1f else -1f,
                         sizeTransform = null,
                     )
@@ -353,20 +363,39 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
 }
 
 /** 黑色浮动胶囊底栏；当前标签是强调色胶囊（Honk Box 同款）。
- *  胶囊淡入 + 由 .6 弹到 1（.nav button::before：220ms / 320ms spring），图标点按时 bump（navBump 420ms） */
+ *  只有一个高亮胶囊：左右两条边各自用弹簧追目标，前沿更快、后沿稍慢，移动中轻微拉长、到位后收拢（与策略组浮层的弹簧节奏一致）。
+ *  图标的白 / 灰由胶囊实际覆盖了多少决定（绘制阶段计算），胶囊滑过时颜色跟着走；连续快速点按时弹簧保留速度、直接改道，不会出现两个胶囊同时淡入淡出。 */
 @Composable
 private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit) {
+    val cellW = 64.dp; val cellH = 46.dp; val gap = 6.dp; val pad = 6.dp
+    val idx = current.ordinal.toFloat()
+    // 方向：本次目标相对上一次目标
+    val last = remember { floatArrayOf(idx) }
+    val dir = when { idx > last[0] -> 1; idx < last[0] -> -1; else -> 0 }
+    SideEffect { last[0] = idx }
+    val lead = spring<Float>(dampingRatio = 0.82f, stiffness = 620f, visibilityThreshold = 0.001f)
+    val trail = spring<Float>(dampingRatio = 0.92f, stiffness = 300f, visibilityThreshold = 0.001f)
+    val none = snap<Float>()
+    // animateFloatAsState：目标中途改变时从当前值和当前速度继续，快速连点不会跳
+    val left = animateFloatAsState(idx, if (!Motion.on) none else if (dir < 0) lead else trail, label = "navL")
+    val right = animateFloatAsState(idx, if (!Motion.on) none else if (dir > 0) lead else trail, label = "navR")
+
     Row(
         modifier.navigationBarsPadding().padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(30.dp)).background(Solid).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .clip(RoundedCornerShape(30.dp)).background(Solid)
+            .drawBehind {
+                val step = (cellW + gap).toPx(); val p0 = pad.toPx()
+                val l = p0 + left.value * step
+                val r = p0 + right.value * step + cellW.toPx()
+                val h = cellH.toPx()
+                drawRoundRect(Orange, Offset(minOf(l, r - h), p0), Size(maxOf(r - l, h), h), CornerRadius(h / 2f))
+            }
+            .padding(pad),
+        horizontalArrangement = Arrangement.spacedBy(gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Tab.entries.forEach { t ->
+        Tab.entries.forEachIndexed { i, t ->
             val on = t == current
-            val fade = animateFloatAsState(if (on) 1f else 0f, Motion.tween(220, Motion.EaseOut), label = "navA")
-            val grow = animateFloatAsState(if (on) 1f else 0f, Motion.tween(320, Motion.EaseSpring), label = "navS")
-            val tint = animateColorAsState(if (on) Color.White else Color(0xFF9A958C), Motion.tween(220), label = "navT")
             val bump = remember { Animatable(1f) }
             val wasOn = remember { booleanArrayOf(on) }
             LaunchedEffect(on) {
@@ -380,20 +409,20 @@ private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit)
                 }
                 wasOn[0] = on
             }
+            // 胶囊覆盖本格的比例（0..1），只在绘制阶段读
+            fun cover(): Float {
+                val l = left.value; val r = right.value + 1f
+                return ((minOf(r, i + 1f) - maxOf(l, i.toFloat())) ).coerceIn(0f, 1f)
+            }
             val src = remember { MutableInteractionSource() }
             Box(
-                Modifier.width(64.dp).height(46.dp).pressScale(src, 0.92f).clip(RoundedCornerShape(23.dp))
-                    .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current) { onSelect(t) },
+                Modifier.width(cellW).height(cellH).pressScale(src, 0.92f).clip(RoundedCornerShape(23.dp))
+                    .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current) { if (!on) onSelect(t) },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        alpha = fade.value
-                        val k = 0.6f + 0.4f * grow.value
-                        scaleX = k; scaleY = k
-                    }.clip(RoundedCornerShape(23.dp)).background(Orange),
-                )
-                Icon(t.icon, t.label, Modifier.size(22.dp).graphicsLayer { scaleX = bump.value; scaleY = bump.value }, tint = tint.value)
+                val ic = Modifier.size(22.dp)
+                Icon(t.icon, null, ic.graphicsLayer { scaleX = bump.value; scaleY = bump.value; alpha = 1f - cover() }, tint = Color(0xFF9A958C))
+                Icon(t.icon, t.label, ic.graphicsLayer { scaleX = bump.value; scaleY = bump.value; alpha = cover() }, tint = Color.White)
             }
         }
     }
