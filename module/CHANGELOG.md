@@ -2,6 +2,7 @@
 
 1. 去掉模块自带的网页界面（WebUI），只保留 Clarity App；在 KernelSU / APatch 里点 WebUI 会直接打开 App。
 2. 删除只给旧 WebUI 用的 ctl.sh、panel.sh。
+3. 仓库搬到 qaz69s/Clarity：App 更新、内核下载（CORE_REPO）都改从这里取；旧的 qaz69s/concord 不再更新。
 
 # v2.1.4-concord TUN / 混合模式节点超时
 

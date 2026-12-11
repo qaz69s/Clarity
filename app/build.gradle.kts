@@ -17,7 +17,7 @@ val appUiRev: Int = 8
 // CI 构建号（GitHub Actions run_number）；本地编译为 0。App 内「检查更新」按它比较新旧
 val buildNum: Int = System.getenv("CLARITY_BUILD")?.toIntOrNull() ?: 0
 // 更新来源仓库（发布 clarity-b<构建号> release 的仓库）
-val updateRepo: String = System.getenv("GITHUB_REPOSITORY") ?: "qaz69s/concord"
+val updateRepo: String = System.getenv("GITHUB_REPOSITORY") ?: "qaz69s/Clarity"
 
 // 用固定目录（AGP 9 不允许往 SourceSet 里加 Provider）
 val genAssets: File = layout.buildDirectory.dir("generated/clarityAssets").get().asFile

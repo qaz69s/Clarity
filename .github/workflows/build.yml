@@ -2,7 +2,7 @@ name: Build Clarity APK
 
 on:
   push:
-    branches: [clarity, clarity-compose]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,15 +15,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # 统计 module/ 的提交数，给模块编版本号
-      # 内核跟上游：main 分支的 clarity-core 工作流每 6 小时编译上游 concord-net/concord，发 v* release（标为 latest）。
-      # 这里把最新一份放进模块的 bin/concord，模块包里永远是最新上游内核。
+      # 内核跟上游：本仓库 core.yml 编译上游 concord-net/concord，发 v* release（标为 latest）。
+      # 这里把最新一份放进模块的 bin/concord；本仓库还没有内核 release 时，临时从 qaz69s/concord 取。
       - name: Bundle latest upstream core
         id: core
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rel=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest")
-          tag=$(echo "$rel" | jq -r .tag_name)
+          rel=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" 2>/dev/null || true)
+          tag=$(echo "$rel" | jq -r '.tag_name // empty' 2>/dev/null || true)
+          case "$tag" in v*) ;; *) rel=$(gh api "repos/qaz69s/concord/releases/latest"); tag=$(echo "$rel" | jq -r .tag_name);; esac
           url=$(echo "$rel" | jq -r '.assets[]|select(.name=="concord-android-arm64.gz")|.browser_download_url')
           case "$tag" in v*) ;; *) echo "latest release $tag is not a core build"; exit 1;; esac
           [ -n "$url" ] || { echo "no core asset in $tag"; exit 1; }

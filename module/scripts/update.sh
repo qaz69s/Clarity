@@ -46,7 +46,7 @@ fetch() { # URL OUTFILE -> rc
 resolve_core_url() {
   _url=$(get CORE_URL "")
   if [ -n "$_url" ]; then printf '%s' "$_url"; return 0; fi
-  _repo=$(get CORE_REPO "qaz69s/concord")
+  _repo=$(get CORE_REPO "qaz69s/Clarity")
   _chan=$(get CORE_CHANNEL release)
   _api="https://api.github.com/repos/$_repo/releases/latest"
   [ "$_chan" = "prerelease" ] && _api="https://api.github.com/repos/$_repo/releases"

@@ -1,0 +1,41 @@
+diff --git a/crates/tun/src/route/linux.rs b/crates/tun/src/route/linux.rs
+index 20feccd8..73c45abb 100644
+--- a/crates/tun/src/route/linux.rs
++++ b/crates/tun/src/route/linux.rs
+@@ -35,9 +35,14 @@ pub fn plan_linux(options: &TunOptions, iface: &IfaceInfo) -> io::Result<Plan> {
+         } else {
+             &options.inet6_address
+         };
++        // IPv6 default route on the device without a next hop: the kernel resolves a v6 gateway
++        // inside the private table, which holds no connected route, so on Android (policy
++        // routing, no main-table fallback) `::/0 via <peer>` fails with EHOSTUNREACH. A
++        // point-to-point tun needs no gateway; sing-tun adds none.
++        let gateway = if dest.is_ipv4() { gateway(addrs) } else { None };
+         plan.steps.push(Step::Route(RouteSpec {
+             dest,
+-            gateway: gateway(addrs),
++            gateway,
+             if_index: iface.index,
+             table: Some(table),
+         }));
+@@ -762,10 +767,7 @@ mod tests {
+         assert_eq!(routes[0].dest, p("0.0.0.0/0"));
+         assert_eq!(routes[0].gateway, Some("198.18.0.2".parse().unwrap()));
+         assert_eq!(routes[0].table, Some(2022));
+-        assert_eq!(
+-            routes[1].gateway,
+-            Some("fdfe:dcba:9876::2".parse().unwrap())
+-        );
++        assert_eq!(routes[1].gateway, None);
+         assert!(matches!(plan.steps.first(), Some(Step::RpFilter { .. })));
+         assert!(matches!(plan.steps.last(), Some(Step::Dns { servers, .. }) if servers.len() == 2));
+     }
+@@ -815,7 +817,7 @@ mod tests {
+         };
+         assert_eq!(ifname, "tun0");
+         assert_eq!(route.dest, p("::/0"));
+-        assert_eq!(route.gateway, Some("fdfe:dcba:9876::2".parse().unwrap()));
++        assert_eq!(route.gateway, None);
+         assert_eq!(route.table, Some(2022));
+         assert_eq!(rule.oif.as_deref(), Some("tun0"));
+         assert_eq!(

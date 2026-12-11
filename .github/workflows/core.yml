@@ -1,0 +1,137 @@
+# Clarity：跟随上游 concord-net/concord 自动编译 Android arm64 的 concord 可执行文件并发布 Release。
+# Clarity 模块 settings.ini 里 CORE_REPO=qaz69s/Clarity，会从 latest release 下载 concord-android-arm64.gz。
+name: Clarity core (follow upstream)
+
+on:
+  schedule:
+    - cron: '17 22 * * *'         # 每天一次（北京时间 6:17）检查上游
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 即使上游没有新提交也重新编译
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: clarity-core
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: concord-net/concord
+  UPSTREAM_BRANCH: main
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.c.outputs.build }}
+      sha: ${{ steps.c.outputs.sha }}
+      tag: ${{ steps.c.outputs.tag }}
+    steps:
+      - id: c
+        name: Compare upstream HEAD with released builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git ls-remote "https://github.com/${UPSTREAM}.git" "refs/heads/${UPSTREAM_BRANCH}" | cut -f1)
+          [ -n "$sha" ] || { echo "cannot read upstream"; exit 1; }
+          short=${sha:0:7}
+          ver=$(curl -fsSL "https://raw.githubusercontent.com/${UPSTREAM}/${sha}/Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' | head -n1)
+          # 补丁集（.github/clarity-patches）变化也要重新编译：tag 里带补丁哈希
+          phash=$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/clarity-patches?ref=${GITHUB_SHA}" -q '[.[].sha]|join("")' 2>/dev/null | sha256sum | cut -c1-6)
+          tag="v${ver:-0.0.0}-$(date -u +%Y%m%d)-${short}-p${phash}"
+          build=true
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' | grep -q -- "-${short}-p${phash}$"; then
+            build=false
+          fi
+          [ "${{ inputs.force }}" = "true" ] && build=true
+          echo "upstream $sha -> build=$build tag=$tag"
+          { echo "sha=$sha"; echo "tag=$tag"; echo "build=$build"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.check.outputs.sha }}
+
+      - name: Checkout Clarity patches
+        uses: actions/checkout@v4
+        with:
+          path: _clarity
+          sparse-checkout: .github/clarity-patches
+
+      # Clarity 对上游的小补丁（如 Android 上 TUN 的 IPv6 默认路由不带网关）
+      - name: Apply Clarity patches
+        run: |
+          for p in _clarity/.github/clarity-patches/*.patch; do
+            [ -f "$p" ] || continue
+            echo "apply $p"
+            git apply --verbose "$p"
+          done
+          rm -rf _clarity
+
+      - name: Install CA certificates
+        uses: ./.github/actions/ca-bundle
+
+      # 静态 musl（target_os=linux）：内核自己开 /dev/net/tun。android 目标的 TUN 只接受 VpnService 传入的 fd，模块用不了。
+      - name: Build concord (bins/desktop) for aarch64-unknown-linux-musl
+        run: |
+          docker run --rm -v "$PWD":/home/rust/src -w /home/rust/src \
+            -e CFLAGS=-DNDEBUG -e CXXFLAGS=-DNDEBUG -e JEMALLOC_SYS_WITH_LG_PAGE=16 \
+            messense/rust-musl-cross:aarch64-musl bash -ec '
+              tc=$(sed -n "s/^channel *= *\"\(.*\)\"/\1/p" rust-toolchain.toml)
+              rustup toolchain install "$tc" --profile minimal
+              rustup target add --toolchain "$tc" aarch64-unknown-linux-musl
+              sr=$(aarch64-unknown-linux-musl-gcc -print-sysroot)
+              export BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_musl="--target=aarch64-unknown-linux-musl --sysroot=$sr -I$sr/include -I$sr/usr/include"
+              echo "musl sysroot: $sr"
+              cargo build --release --locked --target aarch64-unknown-linux-musl -p concord-desktop --features jemalloc
+              aarch64-unknown-linux-musl-strip target/aarch64-unknown-linux-musl/release/concord || true'
+
+      - name: Package
+        run: |
+          bin=target/aarch64-unknown-linux-musl/release/concord
+          file "$bin"
+          mkdir -p dist
+          gzip -9 -c "$bin" > dist/concord-android-arm64.gz
+          (cd dist && sha256sum concord-android-arm64.gz > concord-android-arm64.gz.sha256)
+          ls -la dist
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.check.outputs.tag }}
+          make_latest: true
+          body: |
+            Static aarch64 (musl) build of upstream [${{ env.UPSTREAM }}@${{ needs.check.outputs.sha }}](https://github.com/${{ env.UPSTREAM }}/commit/${{ needs.check.outputs.sha }}), for Clarity.
+            Clarity patches applied: see .github/clarity-patches.
+          files: |
+            dist/concord-android-arm64.gz
+            dist/concord-android-arm64.gz.sha256
+
+      # 新内核发布后触发一次 Clarity 编译：模块包会带上这份内核并升版本，App 里「模块内核」就会提示更新
+      - name: Trigger Clarity build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+      - name: Keep only the 5 newest builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' \
+            | grep -E '^v[0-9].*-[0-9]{8}-[0-9a-f]{7}(-p[0-9a-f]{6})?$' | tail -n +6 | while read -r t; do
+              gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            done
