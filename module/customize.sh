@@ -62,6 +62,11 @@ else
     sed -i -E 's#^BIN_PATH=.*#BIN_PATH=#' "$DATA_DIR/settings.ini"
     ui_print "- BIN_PATH pointed at mihomo; cleared (now bin/concord)"
   fi
+  # 仓库搬到 qaz69s/Clarity：旧默认的内核来源改过来（用户自己填的别的仓库不动）
+  if grep -qE '^CORE_REPO=qaz69s/concord([[:space:]]|$)' "$DATA_DIR/settings.ini"; then
+    sed -i -E 's#^CORE_REPO=qaz69s/concord#CORE_REPO=qaz69s/Clarity#' "$DATA_DIR/settings.ini"
+    ui_print "- CORE_REPO: qaz69s/concord -> qaz69s/Clarity"
+  fi
   ui_print "- Existing settings.ini kept (new options merged)"
 fi
 
