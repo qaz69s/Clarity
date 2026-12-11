@@ -99,7 +99,25 @@ object PxPop {
     /** 切换到另一个策略组：几何进度要从 0 重新开始，否则新面板会从上一个的半途尺寸冒出来 */
     internal var restart = false
 
-    fun pageScale(): Float = 1f - RECEDE * depth.value.coerceIn(0f, 1f)
+    /** 宿主在根坐标里的偏移：宿主常驻（不随浮层销毁），第一次打开的第一帧也不会因为偏移未量好而错位 */
+    internal var hostOff by mutableStateOf(Offset.Zero)
+
+    /** 收起阶段：景深不再单独跑一条动画，而是按几何进度等比推导，三者（外框、内容、遮罩）同一帧归零 */
+    private var closing by mutableStateOf(false)
+    private var closeDepth = 1f
+    private var closeProg = 1f
+    internal fun beginClose() {
+        closeDepth = depth.value; closeProg = prog.value.coerceAtLeast(0.0001f); closing = true
+    }
+    internal suspend fun endClose() { closing = false; depth.snapTo(0f) }
+    /** 中途重新打开：把推导出的景深落回 depth，从当前值继续 */
+    internal suspend fun resumeDepth() { if (closing) { val v = depthNow(); closing = false; depth.snapTo(v) } }
+
+    /** 当前景深（压暗 / 退后都读它） */
+    fun depthNow(): Float =
+        if (closing) (closeDepth * (prog.value / closeProg)).coerceIn(0f, 1f) else depth.value.coerceIn(0f, 1f)
+
+    fun pageScale(): Float = 1f - RECEDE * depthNow()
 
     /** 卡片在根坐标里的矩形 → 去掉页面退后的缩放（面板里统一按未缩放坐标算，绘制时再套当前缩放） */
     private fun unscale(r: Rect): Rect {
@@ -111,8 +129,12 @@ object PxPop {
     /** 卡片位置变化时更新来源矩形；浮层开着时页面在缩放，量到的是缩放后的值，忽略 */
     fun track(g: String, r: Rect) { if (group == g && depth.value == 0f) origin = r }
 
-    /** 原卡片的透明度：只在两端很短的一段和面板交叉淡化，其余时间让位 */
-    fun cardAlpha(g: String): Float = if (group != g) 1f else 1f - (prog.value / XF).coerceIn(0f, 1f)
+    /**
+     * 原卡片的透明度：硬交接，不做交叉淡化。
+     * 浮层存在期间（group == g）原卡片始终完全隐藏；收起动画彻底结束后 done() 把 group 置空，
+     * 同一帧里浮层停止绘制、原卡片恢复为 1 —— 两者从不同时半透明叠在一起，所以不会闪。
+     */
+    fun cardAlpha(g: String): Float = if (group == g) 0f else 1f
 
     fun open(g: String, from: Rect, q: String) {
         if (group != null && group != g) restart = true
@@ -121,8 +143,6 @@ object PxPop {
     fun close() { visible = false }
     internal fun done() { if (!visible) group = null }
 }
-
-internal const val XF = 0.005f
 
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun mixRect(a: Rect, b: Rect, t: Float) =
@@ -136,7 +156,6 @@ private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 private val OpenSpec = spring<Float>(dampingRatio = 0.84f, stiffness = 340f, visibilityThreshold = 0.001f)
 private val CloseSpec = spring<Float>(dampingRatio = 1f, stiffness = 460f, visibilityThreshold = 0.001f)
 private val DepthIn = spring<Float>(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = 0.002f)
-private val DepthOut = spring<Float>(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = 0.002f)
 
 /** 页面层：浮层打开时轻微退后（缩小），和压暗一起形成景深；只在绘制阶段读进度 */
 fun Modifier.popoverRecede(): Modifier = graphicsLayer {
@@ -146,7 +165,19 @@ fun Modifier.popoverRecede(): Modifier = graphicsLayer {
 
 @Composable
 fun GroupPopoverHost(vm: AppVm) {
-    val g = PxPop.group ?: return
+    // 宿主常驻只负责量位置；没有浮层时什么都不画、不拦截触摸
+    Box(Modifier.fillMaxSize().onGloballyPositioned {
+        val off = it.positionInRoot()
+        PxPop.hostOff = off
+        PxPop.pageCenter = off + Offset(it.size.width / 2f, it.size.height / 2f)
+    }) {
+        val g = PxPop.group
+        if (g != null) PopoverBody(vm, g)
+    }
+}
+
+@Composable
+private fun PopoverBody(vm: AppVm, g: String) {
     val visible = PxPop.visible
     val opening = visible
     val prog = PxPop.prog
@@ -155,6 +186,7 @@ fun GroupPopoverHost(vm: AppVm) {
         if (visible) {
             // 切换策略组：新面板从它自己的卡片起步（景深不重置，背景保持压暗，不闪）
             if (PxPop.restart) { PxPop.restart = false; prog.snapTo(0f) }
+            PxPop.resumeDepth()
             // 先等内容量好真实高度再起动画，避免中途目标变化导致整体跳一下
             withTimeoutOrNull(48) { snapshotFlow { contentH }.first { it > 0f } }
             coroutineScope {
@@ -162,26 +194,24 @@ fun GroupPopoverHost(vm: AppVm) {
                 prog.animateTo(1f, if (Motion.on) OpenSpec else snap())
             }
         } else {
-            coroutineScope {
-                launch { PxPop.depth.animateTo(0f, if (Motion.on) DepthOut else snap()) }
-                prog.animateTo(0f, if (Motion.on) CloseSpec else snap())
-            }
-            PxPop.depth.snapTo(0f)
+            // 只跑一条几何动画；遮罩和页面退后按它等比推导（depthNow），保证同一帧结束
+            PxPop.beginClose()
+            prog.animateTo(0f, if (Motion.on) CloseSpec else snap())
+            prog.snapTo(0f)
+            // 动画已完全结束（面板此刻与原卡片逐像素重合）：同一帧里收掉浮层、恢复原卡片
+            PxPop.endClose()
             PxPop.done()
         }
     }
     BackHandler(enabled = visible) { PxPop.close() }
 
     val d = LocalDensity.current
-    var hostOff by remember { mutableStateOf(Offset.Zero) }
+    val hostOff = PxPop.hostOff
     val navPx = with(d) { navClearance().toPx() }
     val p = vm.P[g]
     val members = vm.members(g, PxPop.query.trim().lowercase())
 
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned {
-        hostOff = it.positionInRoot()
-        PxPop.pageCenter = hostOff + Offset(it.size.width / 2f, it.size.height / 2f)
-    }) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val pad = with(d) { Dim.Page.toPx() }
@@ -207,7 +237,8 @@ fun GroupPopoverHost(vm: AppVm) {
             return Rect(pad, tTop, w - pad, tTop + tH)
         }
         // 几何插值：t 可能因过冲略大于 1，矩形跟着轻微外扩，到位后回落
-        fun cur(t: Float): Rect = mixRect(src(), tgt(), t)
+        // 下限钳到 0：收尾时矩形绝不会比原卡片更小，最后一帧正好落在原卡片上
+        fun cur(t: Float): Rect = mixRect(src(), tgt(), t.coerceAtLeast(0f))
         fun rad(t: Float): Float = mix(r0 * PxPop.pageScale(), r1, t.coerceIn(0f, 1f))
         val tW = w - 2 * pad
         val narrow = src0.width < (w - 2 * pad) * 0.8f
@@ -215,8 +246,8 @@ fun GroupPopoverHost(vm: AppVm) {
         val headH = if (o.height > 0f) with(d) { o.height.toDp() } else 68.dp
         val dark = ThemeState.dark
 
-        // 面板本身在两端很短的一段里和原卡片交叉淡化：收回到底时看到的就是原卡片，不再“换一下”
-        fun xf(t: Float) = (t / XF).coerceIn(0f, 1f)
+        // 面板全程不透明（不做 alpha 交叉淡化）：半透明叠加会让面板和原卡片同时变淡、露出背景，就是收尾那一下闪；
+        // 另外 alpha<1 会让 graphicsLayer 走离屏合成，文字抗锯齿和直接绘制不同，交接时也会“跳”一下
         // 压暗背景，点按关闭
         // 宿主在 statusBarsPadding 里面：往上多画一截，把状态栏也一起压暗（否则顶部一条是亮的）
         val sbPx = WindowInsets.statusBars.getTop(d).toFloat()
@@ -227,14 +258,14 @@ fun GroupPopoverHost(vm: AppVm) {
                 .drawBehind {
                     val up = maxOf(sbPx, hostOff.y)
                     // 跟景深进度走（不跟几何进度）：切换策略组时背景保持压暗，开合时比面板稍慢、更柔和
-                    val a = (if (dark) 0.5f else 0.3f) * ease(PxPop.depth.value)
+                    val a = (if (dark) 0.5f else 0.3f) * ease(PxPop.depthNow())
                     drawRect(Color.Black.copy(alpha = a), Offset(0f, -up), Size(size.width, size.height + up))
                 }
                 .pointerInput(Unit) { detectTapGestures { PxPop.close() } },
         )
         // 面板底：从卡片矩形插值到目标矩形，圆角同步放大，带一层柔和投影
         Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = xf(prog.value) }.drawBehind {
+            Modifier.fillMaxSize().drawBehind {
                 val t = prog.value
                 val r = cur(t)
                 val cr = CornerRadius(rad(t))
@@ -263,7 +294,6 @@ fun GroupPopoverHost(vm: AppVm) {
                     // 裁剪框与面板底逐像素一致（同一个 cur / rad），内容不会探出圆角或被错位切掉
                     shape = PartShape(if (fromRight) tW - r.width else 0f, r.width, r.height, rad(t))
                     clip = true
-                    alpha = xf(t)
                 }
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
