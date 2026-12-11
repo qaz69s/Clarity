@@ -279,16 +279,16 @@ object Root {
             parseObj(o.out) ?: JSONObject().put("status", "error").put("message", o.err.ifBlank { "无输出" }.takeLast(300))
         }
 
-    // ---- 托管配置（sub.sh）：整份 config.yaml 从链接拉取，手动或按间隔自动更新 ----
+    // ---- 订阅（sub.sh）：每个订阅是一份完整配置的链接，可存多个，一个在用 ----
 
-    /** null = 模块里还没有 sub.sh（需要更新模块并重启） */
-    suspend fun hostedStatus(): Hosted? = parseObj(rx(sh("$SCRIPTS/sub.sh status --json"), 15_000).out)?.let { Hosted.from(it) }
+    /** null = 模块里还没有新版 sub.sh（需要更新模块并重启） */
+    suspend fun subList(): List<Hosted>? =
+        parseArr(rx(sh("$SCRIPTS/sub.sh list --json"), 15_000).out.lines().lastOrNull { it.trimStart().startsWith("[") })?.objects()?.map { Hosted.from(it) }
 
-    suspend fun hostedSet(url: String, name: String, hours: Int): JSONObject? =
-        parseObj(exec(sh("$SCRIPTS/sub.sh set ${q("url=$url")} ${q("name=$name")} ${q("interval=$hours")}"), 30_000).out)
-
-    suspend fun hostedUpdate(): JSONObject = exec(sh("$SCRIPTS/sub.sh update --json"), 200_000).let { o ->
-        parseObj(o.out.lines().lastOrNull { it.trimStart().startsWith("{") }) ?: JSONObject().put("status", "error").put("message", o.err.ifBlank { o.out }.ifBlank { "无输出" }.takeLast(300))
+    /** sub.sh add / set / remove / update / use，参数已转义 */
+    suspend fun subCmd(vararg args: String): JSONObject = exec(sh("$SCRIPTS/sub.sh " + args.joinToString(" ") { q(it) } + " --json"), 200_000).let { o ->
+        parseObj(o.out.lines().lastOrNull { it.trimStart().startsWith("{") })
+            ?: JSONObject().put("status", "error").put("message", o.err.ifBlank { o.out }.ifBlank { "无输出" }.takeLast(300))
     }
 
     suspend fun configBackups(): List<Backup> = parseArr(rx(sh("$SCRIPTS/config.sh backups --json")).out).objects().map {
@@ -672,9 +672,10 @@ data class SubInfo(val upload: Long, val download: Long, val total: Long, val ex
 
 /** sub.sh status --json */
 data class Hosted(
+    val id: String,
     val url: String,
     val name: String,
-    /** 小时；0 = 只手动更新；-1 = 从没设置过 */
+    /** 小时；0 = 只手动更新 */
     val interval: Int,
     /** 服务器 profile-update-interval 建议的小时数，0 = 没有 */
     val intervalHint: Int,
@@ -686,17 +687,18 @@ data class Hosted(
     val download: Long,
     val total: Long,
     val expire: Long,
-    val scheduled: Boolean,
+    /** 正在使用（它的内容就是 config.yaml） */
+    val active: Boolean,
 ) {
-    val active get() = url.isNotEmpty()
     companion object {
         fun from(j: JSONObject) = Hosted(
+            id = j.optString("id"),
             url = j.optString("url"), name = j.optString("name"),
             interval = j.optInt("interval", -1), intervalHint = j.optInt("interval_hint", 0),
             lastOk = j.optLong("last_ok"), lastTry = j.optLong("last_try"),
             lastStatus = j.optString("last_status"), lastMsg = j.optString("last_msg"),
             upload = j.optLong("upload"), download = j.optLong("download"), total = j.optLong("total"), expire = j.optLong("expire"),
-            scheduled = j.optBoolean("scheduled", false),
+            active = j.optBoolean("active", false),
         )
     }
 }

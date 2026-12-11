@@ -797,53 +797,56 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         loadHosted()
     }
 
-    // ---- 托管配置 ----
-    var hosted by mutableStateOf<Hosted?>(null)
-    /** 模块里没有 sub.sh：需要更新模块并重启 */
+    // ---- 订阅管理（sub.sh） ----
+    var hostedSubs by mutableStateOf<List<Hosted>?>(null)
+    /** 模块里没有新版 sub.sh：需要更新模块并重启 */
     var hostedMissing by mutableStateOf(false)
-    /** "save" / "update" / "remove" 进行中 */
+    /** 进行中的操作："<id>:update" / "<id>:use" / "<id>:save" / "<id>:remove" / "new" */
     var hostedBusy by mutableStateOf<String?>(null)
 
     fun loadHosted() = viewModelScope.launch {
         try {
-            val h = Root.hostedStatus()
-            hostedMissing = h == null
-            if (h != null) hosted = h
+            val l = Root.subList()
+            hostedMissing = l == null
+            if (l != null) hostedSubs = l
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
     }
 
-    private suspend fun runHostedUpdate(): Boolean {
-        val r = Root.hostedUpdate()
+    /** 跑一条 sub.sh 命令；成功且改了在用配置时刷新状态和节点 */
+    private suspend fun subRun(vararg args: String, quiet: Boolean = false): JSONObject {
+        val r = Root.subCmd(*args)
         val ok = r.optString("status") == "ok"
-        say(r.str("message") ?: if (ok) "已更新" else "更新失败")
-        if (ok) { refreshStatus(true); loadSubs() }
-        return ok
+        if (!quiet || !ok) say(r.str("message")?.ifBlank { null } ?: if (ok) "完成" else "失败")
+        if (ok && (args.first() == "use" || args.first() == "update")) { refreshStatus(true); loadSubs() }
+        return r
     }
 
-    /** 保存链接 / 名称 / 间隔；url 为空 = 移除托管（config.yaml 不动） */
-    fun saveHosted(url: String, name: String, hours: Int, updateNow: Boolean, done: () -> Unit) {
+    private fun subOp(tag: String, block: suspend () -> Unit) {
         if (hostedBusy != null) return
-        hostedBusy = if (url.isEmpty()) "remove" else if (updateNow) "update" else "save"
+        hostedBusy = tag
         viewModelScope.launch {
-            try {
-                val r = Root.hostedSet(url, name, hours)
-                if (r?.optString("status") != "ok") { say(r?.str("message") ?: "保存失败"); return@launch }
-                when {
-                    url.isEmpty() -> { say("已删除订阅"); done() }
-                    updateNow -> { if (runHostedUpdate()) done() }
-                    else -> { say("已保存"); done() }
-                }
-            } catch (e: Exception) { say("保存失败：" + err(e)) } finally { hostedBusy = null; loadHosted() }
+            try { block() } catch (e: Exception) { say("失败：" + err(e)) } finally { hostedBusy = null; loadHosted() }
         }
     }
 
-    fun updateHosted(done: () -> Unit = {}) {
-        if (hostedBusy != null) return
-        hostedBusy = "update"
-        viewModelScope.launch {
-            try { if (runHostedUpdate()) done() } catch (e: Exception) { say("更新失败：" + err(e)) } finally { hostedBusy = null; loadHosted() }
-        }
+    /** 添加后立即拉取一次 */
+    fun addSub(url: String, name: String, hours: Int, done: () -> Unit) = subOp("new") {
+        val r = subRun("add", "url=$url", "name=$name", "interval=$hours", quiet = true)
+        val id = r.str("id") ?: return@subOp
+        done()
+        hostedBusy = "$id:update"
+        subRun("update", id)
     }
+
+    fun saveSub(id: String, url: String, name: String, hours: Int, urlChanged: Boolean, done: () -> Unit) = subOp("$id:save") {
+        if (subRun("set", id, "url=$url", "name=$name", "interval=$hours", quiet = urlChanged).optString("status") != "ok") return@subOp
+        done()
+        if (urlChanged) { hostedBusy = "$id:update"; subRun("update", id) }
+    }
+
+    fun updateSub(id: String) = subOp("$id:update") { subRun("update", id) }
+    fun useSub(id: String, done: () -> Unit) = subOp("$id:use") { if (subRun("use", id).optString("status") == "ok") done() }
+    fun removeSub(id: String, done: () -> Unit) = subOp("$id:remove") { if (subRun("remove", id).optString("status") == "ok") done() }
 
     // ======================= 通用设置 =======================
 
