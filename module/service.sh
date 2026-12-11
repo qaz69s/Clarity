@@ -39,6 +39,8 @@ if [ "$(get ENABLE 1)" = "0" ]; then
   set_state stopped
   # the smart daemon is independent of auto-start
   [ "$(get SMART off)" = "on" ] && "$DIR/smart.sh" ensure >/dev/null 2>&1
+  # hosted-config schedule is independent of auto-start too
+  "$DIR/sub.sh" ensure >/dev/null 2>&1
   exit 0
 fi
 
@@ -65,6 +67,9 @@ if [ "$(get SMART off)" = "on" ]; then
   logi "service: launching smart daemon"
   "$DIR/smart.sh" ensure >/dev/null 2>&1
 fi
+
+# --- hosted config schedule (only runs when a hosted url + interval are set) ---
+"$DIR/sub.sh" ensure >/dev/null 2>&1
 
 # --- boot finished cleanly: clear mark & fail counter ------------------------
 rm -f "$BOOT_MARK"

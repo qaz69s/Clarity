@@ -794,6 +794,55 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun loadSettingsPage() {
         loadMode()
         loadSubs()
+        loadHosted()
+    }
+
+    // ---- 托管配置 ----
+    var hosted by mutableStateOf<Hosted?>(null)
+    /** 模块里没有 sub.sh：需要更新模块并重启 */
+    var hostedMissing by mutableStateOf(false)
+    /** "save" / "update" / "remove" 进行中 */
+    var hostedBusy by mutableStateOf<String?>(null)
+
+    fun loadHosted() = viewModelScope.launch {
+        try {
+            val h = Root.hostedStatus()
+            hostedMissing = h == null
+            if (h != null) hosted = h
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+    }
+
+    private suspend fun runHostedUpdate(): Boolean {
+        val r = Root.hostedUpdate()
+        val ok = r.optString("status") == "ok"
+        say(r.str("message") ?: if (ok) "已更新" else "更新失败")
+        if (ok) { refreshStatus(true); loadSubs() }
+        return ok
+    }
+
+    /** 保存链接 / 名称 / 间隔；url 为空 = 移除托管（config.yaml 不动） */
+    fun saveHosted(url: String, name: String, hours: Int, updateNow: Boolean, done: () -> Unit) {
+        if (hostedBusy != null) return
+        hostedBusy = if (url.isEmpty()) "remove" else if (updateNow) "update" else "save"
+        viewModelScope.launch {
+            try {
+                val r = Root.hostedSet(url, name, hours)
+                if (r?.optString("status") != "ok") { say(r?.str("message") ?: "保存失败"); return@launch }
+                when {
+                    url.isEmpty() -> { say("已移除托管配置，当前配置保持不变"); done() }
+                    updateNow -> { if (runHostedUpdate()) done() }
+                    else -> { say("已保存"); done() }
+                }
+            } catch (e: Exception) { say("保存失败：" + err(e)) } finally { hostedBusy = null; loadHosted() }
+        }
+    }
+
+    fun updateHosted(done: () -> Unit = {}) {
+        if (hostedBusy != null) return
+        hostedBusy = "update"
+        viewModelScope.launch {
+            try { if (runHostedUpdate()) done() } catch (e: Exception) { say("更新失败：" + err(e)) } finally { hostedBusy = null; loadHosted() }
+        }
     }
 
     // ======================= 通用设置 =======================
