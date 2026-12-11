@@ -52,21 +52,6 @@ case "$1" in
     [ -f "$CFG" ] && cat "$CFG" || { echo "config not found"; exit 1; }
     ;;
 
-  # v1.7.3: stage a copy inside webroot so the WebUI reads it with fetch()
-  # (native, fast) instead of pushing megabytes through the ksu.exec callback.
-  # Prints {"md5":..,"size":..,"web":"cache/<name>"}; the copy is removed by `unstage`.
-  stage)
-    _src="$CFG"; [ -n "$2" ] && [ "$2" != "--json" ] && _src="$2"
-    [ -f "$_src" ] || { printf '{%s}\n' "$(jkv status missing)"; exit 1; }
-    _wd="$DIR/../webroot/cache"; mkdir -p "$_wd" 2>/dev/null
-    rm -f "$_wd"/*.txt 2>/dev/null
-    _name="c$(date +%s)$$.txt"
-    if cp -f "$_src" "$_wd/$_name" 2>/dev/null; then chmod 644 "$_wd/$_name" 2>/dev/null; _web="cache/$_name"; else _web=""; fi
-    printf '{%s,%s,%s}\n' "$(jkv md5 "$(md5_of "$_src")")" "$(jkv_raw size "$(wc -c < "$_src" | tr -d ' ')")" "$(jkv web "$_web")"
-    ;;
-  unstage)
-    rm -f "$DIR/../webroot/cache/"*.txt 2>/dev/null; exit 0 ;;
-
   md5)
     md5_of "$CFG"
     ;;
