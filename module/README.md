@@ -17,20 +17,20 @@
 - 所有模式都支持 DNS 劫持、局域网直连、分应用（黑/白名单）、热点共享、阻止 IPv6 绕过。
 - DNS 劫持需要 `dns.listen`（如 `0.0.0.0:1053`）。
 - 防回环：内核以 GID 3005 运行（需要 busybox）；`routing-mark` 一般留空。
-- 分应用名单：`/data/adb/mihomo-tun/config/apps.list`，每行一个包名。Concord 会忽略配置里的 `tun.include-package / exclude-package`，请用模块的分应用。
+- 分应用名单：`/data/adb/Clarity/config/apps.list`，每行一个包名。Concord 会忽略配置里的 `tun.include-package / exclude-package`，请用模块的分应用。
 - 命令：`scripts/proxy.sh up|down|reload|status|check|apps list|apps save <pkg>...`
 
 ## 安装
 
 1. 在 Magisk / KernelSU / APatch 管理器中刷入本模块（模块 id 仍为 `mihomo-tun`，可直接覆盖升级）。
-2. 首次安装会在 `/data/adb/mihomo-tun/` 放一个**示例** `config.yaml`，**请替换为你自己的配置**。
+2. 首次安装会在 `/data/adb/Clarity/` 放一个**示例** `config.yaml`，**请替换为你自己的配置**。
 3. 内核：模块包已内置最新的 Concord 内核（qaz69s/Clarity 每天跟上游 concord-net/concord 编译一次，发在本仓库 Release）。在 App 里「检查/更新内核」或运行 `sh /data/adb/modules/mihomo-tun/scripts/update.sh core` 会从 `CORE_REPO`（默认 `qaz69s/Clarity`）取最新内核；也可在 `settings.ini` 设 `CORE_URL` 直链（支持 .tar.gz / .gz / 裸文件）。
 4. 重启，或用管理器的动作按钮/首页电源键启动。
 
 ## 目录
 
-- 配置与数据：`/data/adb/mihomo-tun/`（`config.yaml`、`settings.ini`、`logs/`、`backup/`、`run/`、`config/ssid.list`）
-- Concord 工作目录：`/data/adb/mihomo-tun/core/`（geodata、订阅缓存、它自己的配置副本），以 `concord run -d <core> -c run/config.runtime.yaml` 启动。
+- 配置与数据：`/data/adb/Clarity/`（`config.yaml`、`settings.ini`、`logs/`、`backup/`、`run/`、`config/ssid.list`）
+- Concord 工作目录：`/data/adb/Clarity/core/`（geodata、订阅缓存、它自己的配置副本），以 `concord run -d <core> -c run/config.runtime.yaml` 启动。
 - 面板：Concord 无内置面板，「打开面板」会打开在线 metacubexd 并自动填入控制器地址与密钥。
 
 ## 用户配置注意事项（模块不介入，仅提示）

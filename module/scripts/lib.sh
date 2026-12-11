@@ -4,7 +4,7 @@
 # Sourced by every other script. Idempotent.
 
 MODDIR_DEFAULT=/data/adb/modules/mihomo-tun
-DATA_DIR=/data/adb/mihomo-tun
+DATA_DIR=/data/adb/Clarity
 
 SETTINGS="$DATA_DIR/settings.ini"
 RUN_DIR="$DATA_DIR/run"

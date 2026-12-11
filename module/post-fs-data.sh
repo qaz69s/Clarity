@@ -2,7 +2,9 @@
 # post-fs-data.sh — runs EARLY. Must NOT start processes or touch the network.
 # Only clears stale runtime markers from a previous session.
 
-DATA_DIR=/data/adb/mihomo-tun
+DATA_DIR=/data/adb/Clarity
+# 旧数据目录：安装时已搬到 /data/adb/Clarity；旧模块在重启前可能又建了空壳，清掉
+[ -d /data/adb/mihomo-tun ] && [ -d "$DATA_DIR" ] && rm -rf /data/adb/mihomo-tun
 RUN_DIR="$DATA_DIR/run"
 mkdir -p "$RUN_DIR" 2>/dev/null
 

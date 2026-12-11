@@ -1,5 +1,5 @@
 # EXAMPLE config.yaml — replace with your own.
-# The module runs Concord with: concord run -d /data/adb/mihomo-tun/core -c <runtime copy of this file>
+# The module runs Concord with: concord run -d /data/adb/Clarity/core -c <runtime copy of this file>
 # The module never edits this file; it builds a runtime copy adjusted for the selected mode.
 
 mixed-port: 7890

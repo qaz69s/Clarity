@@ -51,7 +51,7 @@ object Prefs {
 object Root {
     val MOD = ModuleManager.MOD_DIR
     val SCRIPTS = "$MOD/scripts"
-    const val DATA = "/data/adb/mihomo-tun"
+    const val DATA = "/data/adb/Clarity"
     private val prefs get() = Prefs.sp
     private val scope get() = Prefs.scope
     private val cacheDir get() = Prefs.cacheDir
