@@ -89,7 +89,7 @@ elif [ -f "$_OLD/concord" ]; then
 else
   ui_print "- 未内置 Concord 内核（官方暂无 Android 可执行文件）"
   ui_print "  放到 $MODPATH/bin/concord，或在 settings.ini 填 CORE_URL / CORE_REPO"
-  ui_print "  再到 WebUI 概览页点「下载内核」，或运行:"
+  ui_print "  再到 Clarity App 里点「下载内核」，或运行:"
   ui_print "  sh /data/adb/modules/mihomo-tun/scripts/update.sh core"
 fi
 # old mihomo caches would mislabel the version / validation

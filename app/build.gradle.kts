@@ -30,7 +30,7 @@ val packModule = tasks.register<Zip>("packModule") {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
-// 界面已改为原生 Compose，不再把 webroot 复制进 assets（webroot 仍随模块 zip 打包，供 KernelSU WebUI 使用）
+// 界面已改为原生 Compose，不再把 webroot 复制进 assets（webroot 只剩一个跳转页，打开后拉起 App）
 val clarityAssets = tasks.register("clarityAssets") {
     dependsOn(packModule)
 }

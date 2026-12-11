@@ -1,3 +1,8 @@
+# 未发布 · 合并为一套界面
+
+1. 去掉模块自带的网页界面（WebUI），只保留 Clarity App；在 KernelSU / APatch 里点 WebUI 会直接打开 App。
+2. 删除只给旧 WebUI 用的 ctl.sh、panel.sh。
+
 # v2.1.4-concord TUN / 混合模式节点超时
 
 1. 修复 TUN / 混合模式下节点全部超时：开启 tun 后内核默认 auto-detect-interface，会把自己的出站连接绑到主路由表的默认网卡，而 Android 的路由在各网络自己的表里，主表没有默认路由，于是出站全部失败（IPv6 同样）。运行副本里 tun.auto-detect-interface 强制为 false，回环由内核 gid 防止。

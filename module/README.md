@@ -50,7 +50,7 @@
 
 ## 配置编辑（9.2）
 
-- 仅在 WebUI（KernelSU/APatch）里**主动点保存**才会写入 `config.yaml`。
+- 仅在 Clarity App 里**主动点保存**才会写入 `config.yaml`。
 - 保存流程：写临时文件 → `mihomo -t` 校验 → 失败拒绝保存并显示错误行 → 成功先备份（保留最近 10 份）→ 原子替换 → 可选「保存并重启」（失败自动回滚）。
 - 冲突检测：打开时记录 md5，保存时若磁盘文件已被改则提示冲突、不覆盖。
 - 订阅仍是配置里的 `proxy-providers`，更新由 mihomo 自身完成；编辑页的「添加订阅」只**插入片段**供你确认。
@@ -76,7 +76,6 @@ scripts/smart.sh  daemon|ensure|kill|status [--live]|set K=V|ssid list|add|remov
 scripts/config.sh read|save --stdin|backups|restore <id>|md5
 scripts/log.sh    tail [--since N] [--level all|module|core|warn] [--json]|clear
 scripts/update.sh core|geodata [--json]
-scripts/panel.sh  open|update [--json]
 scripts/diag.sh   [--export]
 ```
 
@@ -84,6 +83,6 @@ scripts/diag.sh   [--export]
 
 `post-fs-data.sh` 不启动进程、不碰网络；启动逻辑全在 `service.sh` 且带超时；连续 2 次开机检测到上次启动未完成 → 自动写 `disable` 停用并保留日志。看门狗连续失败超上限同样自停用。
 
-## WebUI
+## 界面
 
-KernelSU / APatch 支持 WebUI（6 个界面）；Magisk 仅动作按钮文本输出。界面纯静态、完全离线、无 CDN。
+界面只有 Clarity App 一套。KernelSU / APatch 的 WebUI 只是一个跳转页，打开后直接拉起 App；Magisk 用动作按钮做启停。
