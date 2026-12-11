@@ -368,18 +368,8 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
 @Composable
 private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit) {
     val cellW = 64.dp; val cellH = 46.dp; val gap = 6.dp; val pad = 6.dp
-    val idx = current.ordinal.toFloat()
-    // 方向：本次目标相对上一次目标
-    val last = remember { floatArrayOf(idx) }
-    val dir = when { idx > last[0] -> 1; idx < last[0] -> -1; else -> 0 }
-    SideEffect { last[0] = idx }
-    val lead = spring<Float>(dampingRatio = 0.82f, stiffness = 620f, visibilityThreshold = 0.001f)
-    val trail = spring<Float>(dampingRatio = 0.92f, stiffness = 300f, visibilityThreshold = 0.001f)
-    val none = snap<Float>()
-    // animateFloatAsState：目标中途改变时从当前值和当前速度继续，快速连点不会跳
-    val left = animateFloatAsState(idx, if (!Motion.on) none else if (dir < 0) lead else trail, label = "navL")
-    val right = animateFloatAsState(idx, if (!Motion.on) none else if (dir > 0) lead else trail, label = "navR")
-
+    val glide = rememberGlideIndex(current.ordinal.toFloat())
+    val left = glide.left; val right = glide.right
     Row(
         modifier.navigationBarsPadding().padding(bottom = 12.dp)
             .clip(RoundedCornerShape(30.dp)).background(Solid)
@@ -410,10 +400,7 @@ private fun BottomBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit)
                 wasOn[0] = on
             }
             // 胶囊覆盖本格的比例（0..1），只在绘制阶段读
-            fun cover(): Float {
-                val l = left.value; val r = right.value + 1f
-                return ((minOf(r, i + 1f) - maxOf(l, i.toFloat())) ).coerceIn(0f, 1f)
-            }
+            fun cover(): Float = Glide.cover(left.value, right.value, i)
             val src = remember { MutableInteractionSource() }
             Box(
                 Modifier.width(cellW).height(cellH).pressScale(src, 0.92f).clip(RoundedCornerShape(23.dp))

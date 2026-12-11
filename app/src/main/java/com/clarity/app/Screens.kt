@@ -65,6 +65,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.animation.core.snap
 
 // ======================= 概览（home.js） =======================
 
@@ -440,18 +445,20 @@ internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: 
     val pending = vm.pendingNode == n
     val dl = vm.delayOf(n, 0, gurl)
     // .node：按下 .965；选中底色 / 描边 220ms 过渡（绘制阶段读值）；切换中透明度脉冲（nodepend .9s）
-    val bg = animateColorAsState(if (on) OrangeSoft else Beige.copy(alpha = if (ThemeState.dark) 0.7f else 0.55f), Motion.tween(220), label = "nodeBg")
-    val bd = animateColorAsState(if (on) Orange else Orange.copy(alpha = 0f), Motion.tween(220), label = "nodeBd")
+    // 选中：一个进度值同时驱动底色和描边（无回弹弹簧，与滑块同速），连点切换时两者不会各走各的
+    val sel = animateFloatAsState(if (on) 1f else 0f, if (Motion.on) Glide.settle else snap<Float>(), label = "nodeSel")
+    val bgOff = Beige.copy(alpha = if (ThemeState.dark) 0.7f else 0.55f)
     val src = remember { MutableInteractionSource() }
     Column(
         modifier.pressScale(src, 0.965f)
             .pulseAlpha(pending, 0.55f, 900, rest = 0.6f)
             .clip(RoundedCornerShape(14.dp))
             .drawBehind {
-                drawRect(bg.value)
+                val k = sel.value.coerceIn(0f, 1f)
+                drawRect(lerp(bgOff, OrangeSoft, k))
                 val sw = 1.5.dp.toPx()
-                if (bd.value.alpha > 0f) drawRoundRect(
-                    bd.value, topLeft = Offset(sw / 2, sw / 2), size = Size(size.width - sw, size.height - sw),
+                if (k > 0f) drawRoundRect(
+                    Orange.copy(alpha = Orange.alpha * k), topLeft = Offset(sw / 2, sw / 2), size = Size(size.width - sw, size.height - sw),
                     cornerRadius = CornerRadius(14.dp.toPx() - sw / 2), style = Stroke(sw),
                 )
             }
@@ -513,15 +520,42 @@ fun ConnsScreen(vm: AppVm) {
             }
             SearchField(q, "搜索域名、IP、进程") { q = it }
             SpacerH(Dim.Gap)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "全部", "proxy" to "代理", "direct" to "直连", "reject" to "拦截").forEach { (k, l) ->
-                    val on = cat == k
-                    val fg = animateColorAsState(if (on) OnSolid else Muted, Motion.tween(220), label = "chipFg")
-                    Text(
-                        "$l ${counts[k] ?: 0}",
-                        Modifier.pressable(RoundedCornerShape(16.dp), if (on) Solid else Card, 0.96f, animateColor = true) { cat = k }.padding(horizontal = 14.dp, vertical = 7.dp),
-                        color = fg.value, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    )
+            // 筛选标签：一个黑色滑块在标签间滑动（宽度不等，按测量的位置走；两边各一根弹簧，同底栏）。
+            // 标签底色和滑块都画在同一层，文字黑 / 白按滑块覆盖比例混合，连点不乱、不闪。
+            val chips = listOf("all" to "全部", "proxy" to "代理", "direct" to "直连", "reject" to "拦截")
+            val spans = remember { mutableStateListOf(*Array(chips.size) { Float.NaN to Float.NaN }) }
+            val si = chips.indexOfFirst { it.first == cat }.coerceAtLeast(0)
+            val glide = rememberGlidePx(spans[si].first, spans[si].second)
+            val chipShape = RoundedCornerShape(16.dp)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .drawBehind {
+                        val cr = CornerRadius(16.dp.toPx())
+                        spans.forEach { (l, r) -> if (!l.isNaN()) drawRoundRect(Card, Offset(l, 0f), Size(r - l, size.height), cr) }
+                        if (glide.isReady) drawRoundRect(Solid, Offset(glide.left, 0f), Size(glide.right - glide.left, size.height), cr)
+                    },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                chips.forEachIndexed { i, (k, l) ->
+                    val src = remember { MutableInteractionSource() }
+                    fun cov(): Float {
+                        val (a, b) = spans[i]
+                        if (!glide.isReady || a.isNaN() || b <= a) return if (cat == k) 1f else 0f
+                        return ((minOf(glide.right, b) - maxOf(glide.left, a)) / (b - a)).coerceIn(0f, 1f)
+                    }
+                    Box(
+                        Modifier.onPlaced {
+                            val x = it.positionInParent().x
+                            val v = x to (x + it.size.width)
+                            if (spans[i] != v) spans[i] = v
+                        }.pressScale(src, 0.96f).clip(chipShape)
+                            .clickable(interactionSource = src, indication = LocalIndication.current) { if (cat != k) cat = k }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        val t = "$l ${counts[k] ?: 0}"
+                        Text(t, Modifier.graphicsLayer { alpha = 1f - cov() }, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(t, Modifier.graphicsLayer { alpha = cov() }, color = OnSolid, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             SpacerH(Dim.Gap)

@@ -99,6 +99,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.lerp
 
 // ======================= 主题（取自 Honk Box，加深色 / 强调色） =======================
 
@@ -419,13 +423,14 @@ fun segmentShape(first: Boolean, last: Boolean) = RoundedCornerShape(
     bottomEnd = if (last) Dim.CardRadius else 0.dp,
 )
 
-/** 等宽分段：选中黑底，其余米色。黑底是一个滑块，在选项间滑动（.seg.glide .seg-ind：360ms spring） */
+/** 等宽分段：选中黑底，其余米色。黑底是一个滑块，和底栏同款：两边各一根弹簧，移动中轻微拉长；
+ *  文字黑 / 白按滑块实际覆盖比例在绘制阶段混合（不再每格各跑一个颜色动画），连点不乱、不闪 */
 @Composable
 fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
     val gap = 8.dp
     val shape = RoundedCornerShape(12.dp)
-    val pos = animateFloatAsState(selected.coerceAtLeast(0).toFloat(), Motion.tween(360, Motion.EaseSpring), label = "segPos")
-    val vis = animateFloatAsState(if (selected in options.indices) 1f else 0f, Motion.tween(200), label = "segVis")
+    val glide = rememberGlideIndex(selected.coerceAtLeast(0).toFloat())
+    val vis = animateFloatAsState(if (selected in options.indices) 1f else 0f, Glide.settle, label = "segVis")
     BoxWithConstraints(Modifier.fillMaxWidth().height(38.dp)) {
         val n = options.size.coerceAtLeast(1)
         val itemW = (maxWidth - gap * (n - 1)) / n
@@ -435,19 +440,22 @@ fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onS
                 Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(Beige).clickable(enabled = enabled) { if (i != selected) onSelect(i) })
             }
         }
-        // 中层：滑块，只改 translationX
+        // 中层：滑块，只在绘制阶段读两条边
         Box(
-            Modifier.width(itemW).fillMaxHeight()
-                .graphicsLayer { translationX = pos.value * (itemW + gap).toPx(); alpha = vis.value }
-                .clip(shape).background(Solid),
+            Modifier.fillMaxSize().drawBehind {
+                val step = (itemW + gap).toPx(); val w = itemW.toPx()
+                val l = glide.left.value * step
+                val r = glide.right.value * step + w
+                drawRoundRect(Solid.copy(alpha = Solid.alpha * vis.value), Offset(l, 0f), Size(maxOf(r - l, w * 0.5f), size.height), CornerRadius(12.dp.toPx()))
+            },
         )
-        // 顶层：文字（颜色 220ms 过渡）
+        // 顶层：文字，两层叠放，按覆盖比例交叉
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             options.forEachIndexed { i, label ->
-                val on = i == selected
-                val col = animateColorAsState(if (on) OnSolid else if (enabled) Muted else Gray, Motion.tween(220), label = "segText")
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Text(label, color = col.value, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                    val k = { Glide.cover(glide.left.value, glide.right.value, i) * vis.value }
+                    Text(label, Modifier.graphicsLayer { alpha = 1f - k() }, color = if (enabled) Muted else Gray, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                    Text(label, Modifier.graphicsLayer { alpha = k() }, color = OnSolid, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                 }
             }
         }
@@ -466,28 +474,27 @@ fun Tag(text: String, bg: Color = Beige, fg: Color = Muted) {
     )
 }
 
-/** 开关（.switch：knob 320ms spring 平移，底色 240ms 过渡，按下 scale .9） */
+/** 开关：滑钮左右两条边各一根弹簧（同底栏胶囊），拨动时轻微拉长后收拢；底色由滑钮位置在绘制阶段混合，
+ *  不另跑颜色动画，快速连拨时颜色与位置始终一致；按下 scale .9 */
 @Composable
 fun OrangeSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    val knob = animateFloatAsState(if (checked) 1f else 0f, Motion.tween(320, Motion.EaseSpring), label = "knob")
+    val glide = rememberGlideIndex(if (checked) 1f else 0f)
     val off = if (ThemeState.dark) Color(0xFF4A453D) else Color(0xFFDDD7CE)
-    val track = animateColorAsState(if (checked) Orange else off, Motion.tween(240), label = "track")
     val src = remember { MutableInteractionSource() }
     Box(
         Modifier.pressScale(src, 0.9f).size(46.dp, 28.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
             .clip(RoundedCornerShape(14.dp))
-            .drawBehind { drawRect(track.value) }
-            .toggleable(value = checked, interactionSource = src, indication = null, enabled = enabled, role = Role.Switch) { onChange(it) }
-            .padding(3.dp),
-    ) {
-        Box(
-            Modifier.size(22.dp)
-                .graphicsLayer { translationX = knob.value * 18.dp.toPx() }
-                .shadow(1.5.dp, CircleShape)
-                .background(Color.White, CircleShape),
-        )
-    }
+            .drawBehind {
+                val l = glide.left.value; val r = glide.right.value
+                drawRect(lerp(off, Orange, ((l + r) / 2f).coerceIn(0f, 1f)))
+                val p = 3.dp.toPx(); val k = 22.dp.toPx(); val travel = 18.dp.toPx()
+                val x0 = p + l * travel; val x1 = p + r * travel + k
+                drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(x0, p + 1.dp.toPx()), Size(x1 - x0, k), CornerRadius(k / 2f))
+                drawRoundRect(Color.White, Offset(x0, p), Size(x1 - x0, k), CornerRadius(k / 2f))
+            }
+            .toggleable(value = checked, interactionSource = src, indication = null, enabled = enabled, role = Role.Switch) { onChange(it) },
+    )
 }
 
 @Composable

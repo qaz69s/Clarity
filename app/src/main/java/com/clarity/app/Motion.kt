@@ -80,6 +80,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.tween as coreTween
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.launch
 
 /**
  * 动效系统：移植自 webroot/css/motion.css + app.css/bento.css 的动画，以及 app.js 的 Motion 档位与掉帧守卫。
@@ -410,4 +415,67 @@ fun ToastHost(modifier: Modifier = Modifier) {
             Text(m.text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp)
         }
     }
+}
+
+
+// ======================= 滑动高亮（底栏 / 分段 / 筛选标签 / 开关 共用） =======================
+
+/**
+ * 统一的“滑块”节奏：左右两条边各用一根弹簧，前沿（运动方向那一侧）快、后沿稍慢，
+ * 移动中轻微拉长、到位后收拢；和策略组浮层的弹簧手感一致。
+ * 全部基于 animateFloatAsState / Animatable：目标中途改变时从当前值和当前速度继续，连点不跳、不乱。
+ */
+object Glide {
+    fun lead(threshold: Float = 0.001f) = spring<Float>(dampingRatio = 0.82f, stiffness = 620f, visibilityThreshold = threshold)
+    fun trail(threshold: Float = 0.001f) = spring<Float>(dampingRatio = 0.92f, stiffness = 300f, visibilityThreshold = threshold)
+    /** 无回弹的状态过渡（颜色 / 描边等），与滑块同速 */
+    val settle = spring<Float>(dampingRatio = 1f, stiffness = 520f, visibilityThreshold = 0.002f)
+
+    /** [l, r+1]（索引单位）覆盖第 i 格的比例 0..1 */
+    fun cover(l: Float, r: Float, i: Int): Float = (minOf(r + 1f, i + 1f) - maxOf(l, i.toFloat())).coerceIn(0f, 1f)
+}
+
+class GlideEdges internal constructor(val left: State<Float>, val right: State<Float>)
+
+/** 等宽格子：以索引为单位的左右边（首帧就在正确位置，无需测量） */
+@Composable
+fun rememberGlideIndex(index: Float): GlideEdges {
+    val last = remember { floatArrayOf(index) }
+    val dir = when { index > last[0] -> 1; index < last[0] -> -1; else -> 0 }
+    SideEffect { last[0] = index }
+    val none = snap<Float>()
+    val l = animateFloatAsState(index, if (!Motion.on) none else if (dir < 0) Glide.lead() else Glide.trail(), label = "glideL")
+    val r = animateFloatAsState(index, if (!Motion.on) none else if (dir > 0) Glide.lead() else Glide.trail(), label = "glideR")
+    return remember(l, r) { GlideEdges(l, r) }
+}
+
+/** 不等宽格子：以像素为单位的左右边；目标未测量（NaN）时不动，第一次测到直接落位（不从 0 滑过来） */
+class GlidePx internal constructor() {
+    internal val l = Animatable(0f)
+    internal val r = Animatable(0f)
+    internal var ready by mutableStateOf(false)
+    val left: Float get() = l.value
+    val right: Float get() = r.value
+    val isReady: Boolean get() = ready
+}
+
+@Composable
+fun rememberGlidePx(targetL: Float, targetR: Float): GlidePx {
+    val g = remember { GlidePx() }
+    val tl = rememberUpdatedState(targetL)
+    val tr = rememberUpdatedState(targetR)
+    LaunchedEffect(g) {
+        snapshotFlow { tl.value to tr.value }.collect { (a, b) ->
+            if (a.isNaN() || b.isNaN()) return@collect
+            if (!g.ready || !Motion.on) {
+                g.l.snapTo(a); g.r.snapTo(b); g.ready = true
+                return@collect
+            }
+            val dir = (a + b) - (g.l.targetValue + g.r.targetValue)
+            // 子协程里起动画：新的 animateTo 会接管上一段，并以上一段此刻的速度为初速度
+            launch { g.l.animateTo(a, if (dir < 0) Glide.lead(0.5f) else Glide.trail(0.5f)) }
+            launch { g.r.animateTo(b, if (dir > 0) Glide.lead(0.5f) else Glide.trail(0.5f)) }
+        }
+    }
+    return g
 }
