@@ -6,7 +6,7 @@
 
 SKIPUNZIP=0
 
-DATA_DIR=/data/adb/mihomo-tun
+DATA_DIR=/data/adb/Clarity
 
 ui_print "- Clarity (Concord) installer"
 
@@ -25,6 +25,16 @@ if grep -q TPROXY /proc/net/ip_tables_targets 2>/dev/null; then
   ui_print "- iptables TPROXY supported"
 else
   ui_print "- iptables TPROXY not listed (module may load on demand)"
+fi
+
+# ---- 2b. 数据目录从 /data/adb/mihomo-tun 搬到 /data/adb/Clarity ------------
+OLD_DATA=/data/adb/mihomo-tun
+if [ -d "$OLD_DATA" ] && [ ! -e "$DATA_DIR" ]; then
+  ui_print "- Moving data dir: $OLD_DATA -> $DATA_DIR"
+  mv "$OLD_DATA" "$DATA_DIR"
+  for _f in "$DATA_DIR/settings.ini" "$DATA_DIR/config.yaml"; do
+    [ -f "$_f" ] && sed -i "s#$OLD_DATA#$DATA_DIR#g" "$_f"
+  done
 fi
 
 # ---- 3. Create user data directory (config lives here, module never edits) -
