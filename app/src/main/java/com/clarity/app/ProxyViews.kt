@@ -78,7 +78,7 @@ internal fun GroupTile(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: 
     val src = remember { MutableInteractionSource() }
     Row(
         modifier
-            .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; if (PxPop.group == g) PxPop.origin = b }
+            .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; PxPop.track(g, b) }
             .graphicsLayer { alpha = PxPop.cardAlpha(g) }
             .pressScale(src, 0.96f)
             .clip(RoundedCornerShape(Dim.CardRadius)).background(Card)

@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -87,12 +90,33 @@ object PxPop {
 
     /** 展开进度（0 = 原卡片，1 = 面板）；原卡片也读它来做交叉淡化 */
     val prog = Animatable(0f)
+    /** 景深进度（0 = 页面正常，1 = 页面压暗并退后）：独立于 prog，切换策略组时不会跟着几何进度跳变 */
+    val depth = Animatable(0f)
+    /** 页面退后的最大缩放量 */
+    const val RECEDE = 0.035f
+    /** 页面中心（根坐标）：页面退后时以它为缩放中心，宿主量好后写入 */
+    internal var pageCenter = Offset.Zero
+    /** 切换到另一个策略组：几何进度要从 0 重新开始，否则新面板会从上一个的半途尺寸冒出来 */
+    internal var restart = false
+
+    fun pageScale(): Float = 1f - RECEDE * depth.value.coerceIn(0f, 1f)
+
+    /** 卡片在根坐标里的矩形 → 去掉页面退后的缩放（面板里统一按未缩放坐标算，绘制时再套当前缩放） */
+    private fun unscale(r: Rect): Rect {
+        val s = pageScale(); if (s == 1f) return r
+        val c = pageCenter
+        return Rect(c.x + (r.left - c.x) / s, c.y + (r.top - c.y) / s, c.x + (r.right - c.x) / s, c.y + (r.bottom - c.y) / s)
+    }
+
+    /** 卡片位置变化时更新来源矩形；浮层开着时页面在缩放，量到的是缩放后的值，忽略 */
+    fun track(g: String, r: Rect) { if (group == g && depth.value == 0f) origin = r }
 
     /** 原卡片的透明度：只在两端很短的一段和面板交叉淡化，其余时间让位 */
     fun cardAlpha(g: String): Float = if (group != g) 1f else 1f - (prog.value / XF).coerceIn(0f, 1f)
 
     fun open(g: String, from: Rect, q: String) {
-        origin = from; query = q; group = g; visible = true
+        if (group != null && group != g) restart = true
+        origin = unscale(from); query = q; group = g; visible = true
     }
     fun close() { visible = false }
     internal fun done() { if (!visible) group = null }
@@ -103,6 +127,22 @@ internal const val XF = 0.005f
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun mixRect(a: Rect, b: Rect, t: Float) =
     Rect(mix(a.left, b.left, t), mix(a.top, b.top, t), mix(a.right, b.right, t), mix(a.bottom, b.bottom, t))
+/** 以 c 为中心缩放矩形（页面退后时原卡片的实际位置） */
+private fun scaleRect(r: Rect, s: Float, c: Offset) =
+    if (s == 1f) r else Rect(c.x + (r.left - c.x) * s, c.y + (r.top - c.y) * s, c.x + (r.right - c.x) * s, c.y + (r.bottom - c.y) * s)
+private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+
+/** 开合节奏：打开轻微过冲后落定，关闭无回弹；两段都用弹簧，中途反向时保留速度，不会顿一下 */
+private val OpenSpec = spring<Float>(dampingRatio = 0.84f, stiffness = 340f, visibilityThreshold = 0.001f)
+private val CloseSpec = spring<Float>(dampingRatio = 1f, stiffness = 460f, visibilityThreshold = 0.001f)
+private val DepthIn = spring<Float>(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = 0.002f)
+private val DepthOut = spring<Float>(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = 0.002f)
+
+/** 页面层：浮层打开时轻微退后（缩小），和压暗一起形成景深；只在绘制阶段读进度 */
+fun Modifier.popoverRecede(): Modifier = graphicsLayer {
+    val s = PxPop.pageScale()
+    scaleX = s; scaleY = s
+}
 
 @Composable
 fun GroupPopoverHost(vm: AppVm) {
@@ -113,13 +153,20 @@ fun GroupPopoverHost(vm: AppVm) {
     var contentH by remember(g) { mutableStateOf(0f) }
     LaunchedEffect(g, visible) {
         if (visible) {
+            // 切换策略组：新面板从它自己的卡片起步（景深不重置，背景保持压暗，不闪）
+            if (PxPop.restart) { PxPop.restart = false; prog.snapTo(0f) }
             // 先等内容量好真实高度再起动画，避免中途目标变化导致整体跳一下
-            withTimeoutOrNull(40) { snapshotFlow { contentH }.first { it > 0f } }
-            // 打开：轻微回弹的弹簧（视频里面板到位时有一点点过冲）
-            prog.animateTo(1f, if (Motion.on) spring<Float>(dampingRatio = 0.78f, stiffness = 380f) else snap<Float>())
+            withTimeoutOrNull(48) { snapshotFlow { contentH }.first { it > 0f } }
+            coroutineScope {
+                launch { PxPop.depth.animateTo(1f, if (Motion.on) DepthIn else snap()) }
+                prog.animateTo(1f, if (Motion.on) OpenSpec else snap())
+            }
         } else {
-            // 关闭：无回弹，快速缩回
-            prog.animateTo(0f, if (Motion.on) spring<Float>(dampingRatio = 1f, stiffness = 520f) else snap<Float>())
+            coroutineScope {
+                launch { PxPop.depth.animateTo(0f, if (Motion.on) DepthOut else snap()) }
+                prog.animateTo(0f, if (Motion.on) CloseSpec else snap())
+            }
+            PxPop.depth.snapTo(0f)
             PxPop.done()
         }
     }
@@ -131,32 +178,41 @@ fun GroupPopoverHost(vm: AppVm) {
     val p = vm.P[g]
     val members = vm.members(g, PxPop.query.trim().lowercase())
 
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { hostOff = it.positionInRoot() }) {
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned {
+        hostOff = it.positionInRoot()
+        PxPop.pageCenter = hostOff + Offset(it.size.width / 2f, it.size.height / 2f)
+    }) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val pad = with(d) { Dim.Page.toPx() }
+        val r0 = with(d) { Dim.CardRadius.toPx() }
+        val r1 = with(d) { 26.dp.toPx() }
         val rows = ((members.size + 1) / 2).coerceAtLeast(1)
         val wantH = with(d) { (72.dp + 72.dp * rows + 14.dp).toPx() }
         val bottomLimit = h - navPx + with(d) { 40.dp.toPx() }
         val maxH = minOf(h * 0.72f, bottomLimit - pad).coerceAtLeast(with(d) { 220.dp.toPx() })
         val o = PxPop.origin.translate(-hostOff)
-        val src = if (o.width <= 0f) Rect(pad, h / 3f, w - pad, h / 3f + with(d) { 62.dp.toPx() }) else o
+        val src0 = if (o.width <= 0f) Rect(pad, h / 3f, w - pad, h / 3f + with(d) { 62.dp.toPx() }) else o
+        val center = Offset(w / 2f, h / 2f)
+        // 原卡片此刻在屏幕上的真实位置（页面正在退后）：t=0 时面板仍与它逐像素重合
+        fun src(): Rect = scaleRect(src0, PxPop.pageScale(), center)
         // 展开方向跟着卡片所在的角走：左列向右、右列向左；上半部向下、下半部向上
-        val fromRight = src.center.x > w / 2f + 1f
-        val growUp = src.center.y > (pad + bottomLimit) / 2f
+        val fromRight = src0.center.x > w / 2f + 1f
+        val growUp = src0.center.y > (pad + bottomLimit) / 2f
         val e = with(d) { 6.dp.toPx() }
         // 目标矩形只在布局/绘制阶段读取：量到真实高度时不会让整个浮层重组（下方卡片向上长时不再卡一下）
         fun tgt(): Rect {
             val tH = (if (contentH > 0f) contentH else wantH).coerceAtMost(maxH)
-            val tTop = (if (growUp) src.bottom + e - tH else src.top - e).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
+            val tTop = (if (growUp) src0.bottom + e - tH else src0.top - e).coerceIn(pad, (bottomLimit - tH).coerceAtLeast(pad))
             return Rect(pad, tTop, w - pad, tTop + tH)
         }
+        // 几何插值：t 可能因过冲略大于 1，矩形跟着轻微外扩，到位后回落
+        fun cur(t: Float): Rect = mixRect(src(), tgt(), t)
+        fun rad(t: Float): Float = mix(r0 * PxPop.pageScale(), r1, t.coerceIn(0f, 1f))
         val tW = w - 2 * pad
-        val narrow = src.width < (w - 2 * pad) * 0.8f
+        val narrow = src0.width < (w - 2 * pad) * 0.8f
         // 头部高度 = 原卡片高度：t=0 时头部与原卡片逐像素重合
         val headH = if (o.height > 0f) with(d) { o.height.toDp() } else 68.dp
-        val r0 = with(d) { Dim.CardRadius.toPx() }
-        val r1 = with(d) { 26.dp.toPx() }
         val dark = ThemeState.dark
 
         // 面板本身在两端很短的一段里和原卡片交叉淡化：收回到底时看到的就是原卡片，不再“换一下”
@@ -170,7 +226,8 @@ fun GroupPopoverHost(vm: AppVm) {
             Modifier.fillMaxSize()
                 .drawBehind {
                     val up = maxOf(sbPx, hostOff.y)
-                    val a = (if (dark) 0.5f else 0.26f) * prog.value.coerceIn(0f, 1f)
+                    // 跟景深进度走（不跟几何进度）：切换策略组时背景保持压暗，开合时比面板稍慢、更柔和
+                    val a = (if (dark) 0.5f else 0.3f) * ease(PxPop.depth.value)
                     drawRect(Color.Black.copy(alpha = a), Offset(0f, -up), Size(size.width, size.height + up))
                 }
                 .pointerInput(Unit) { detectTapGestures { PxPop.close() } },
@@ -179,9 +236,9 @@ fun GroupPopoverHost(vm: AppVm) {
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = xf(prog.value) }.drawBehind {
                 val t = prog.value
-                val r = mixRect(src, tgt(), t)
-                val cr = CornerRadius(mix(r0, r1, t.coerceIn(0f, 1f)))
-                val sh = t.coerceIn(0f, 1f)
+                val r = cur(t)
+                val cr = CornerRadius(rad(t))
+                val sh = ease(t)
                 drawRoundRect(Color.Black.copy(alpha = 0.06f * sh), Offset(r.left, r.top + 10.dp.toPx() * sh), r.size, cr)
                 drawRoundRect(Color.Black.copy(alpha = 0.05f * sh), Offset(r.left, r.top + 3.dp.toPx() * sh), r.size, cr)
                 drawRoundRect(Card, r.topLeft, r.size, cr)
@@ -198,12 +255,13 @@ fun GroupPopoverHost(vm: AppVm) {
                 .onSizeChanged { contentH = it.height.toFloat() }
                 .graphicsLayer {
                     val t = prog.value
-                    val r = mixRect(src, tgt(), t)
+                    val r = cur(t)
                     // 节点区锚在卡片那一侧，只往外“揭开”，不横向滑动
                     translationX = if (fromRight) r.right - tgt().right else r.left - tgt().left
                     translationY = r.top - tgt().top
                     // 裁剪框必须和当前矩形重合：右列从右侧开始的那一段，左列从左侧
-                    shape = PartShape(if (fromRight) tW - r.width else 0f, r.width, r.height, mix(r0, r1, t.coerceIn(0f, 1f)))
+                    // 裁剪框与面板底逐像素一致（同一个 cur / rad），内容不会探出圆角或被错位切掉
+                    shape = PartShape(if (fromRight) tW - r.width else 0f, r.width, r.height, rad(t))
                     clip = true
                     alpha = xf(t)
                 }
@@ -219,7 +277,7 @@ fun GroupPopoverHost(vm: AppVm) {
                 ) {
                     // 图标 + 名称贴着当前矩形的左边走，和原卡片对齐
                     val hx = Modifier.graphicsLayer {
-                        val r = mixRect(src, tgt(), prog.value)
+                        val r = cur(prog.value)
                         translationX = (r.left - tgt().left) - (if (fromRight) r.right - tgt().right else r.left - tgt().left)
                     }
                     // 小卡片：名称区宽度固定为原卡片的内宽，长名字在整个收回过程中截断位置不变，落回原卡片时不再闪一下
@@ -246,7 +304,7 @@ fun GroupPopoverHost(vm: AppVm) {
                     // 延迟胶囊贴着当前矩形的右边走；小卡片没有它，所以随展开淡入
                     Box(Modifier.graphicsLayer {
                         val t = prog.value
-                        val r = mixRect(src, tgt(), t)
+                        val r = cur(t)
                         translationX = (r.right - tgt().right) - (if (fromRight) r.right - tgt().right else r.left - tgt().left)
                         alpha = if (narrow) ((t - 0.25f) / 0.5f).coerceIn(0f, 1f) else 1f
                     }) {
@@ -263,7 +321,7 @@ fun GroupPopoverHost(vm: AppVm) {
                 if (members.isEmpty()) {
                     Text(
                         if (PxPop.query.isNotBlank()) "没有匹配的节点" else "没有节点",
-                        Modifier.padding(Dim.RowPadH).graphicsLayer { alpha = ((prog.value - 0.4f) / 0.6f).coerceIn(0f, 1f) },
+                        Modifier.padding(Dim.RowPadH).graphicsLayer { alpha = ease(if (opening) (prog.value - 0.4f) / 0.5f else (prog.value - 0.62f) / 0.3f) },
                         color = Gray, fontSize = Type.Body,
                     )
                 } else {
@@ -278,15 +336,20 @@ fun GroupPopoverHost(vm: AppVm) {
                             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 pair.forEachIndexed { ci, n ->
                                     val i = ri * 2 + ci
-                                    // 节点卡交错淡入 + 上浮；关闭时随进度一起淡出
-                                    val stag = if (Motion.full) 0.035f * minOf(i, 10) else 0f
+                                    // 打开：等外框长到一半多再交错淡入 + 上浮 + 微放大；
+                                    // 关闭：在外框收窄、裁到它们之前就整体淡出并向头部收拢，不会出现被切掉一半的节点卡
+                                    val stag = if (Motion.full) 0.03f * minOf(i, 8) else 0f
                                     NodeCard(
                                         vm, g, n, p?.testUrl,
                                         Modifier.weight(1f).fillMaxHeight().graphicsLayer {
-                                            val k = ((prog.value - 0.3f - stag) / 0.45f).coerceIn(0f, 1f)
+                                            val t = prog.value
+                                            val k = if (opening) ease((t - 0.38f - stag) / 0.42f)
+                                                    else ease((t - 0.62f) / 0.3f)
                                             alpha = k
-                                            // 只在打开时上浮；收回时原地淡出，文字不跳
-                                            translationY = if (opening) (1f - k) * 10.dp.toPx() else 0f
+                                            val s = 0.94f + 0.06f * k
+                                            scaleX = s; scaleY = s
+                                            transformOrigin = TransformOrigin(if (fromRight) 1f else 0f, 0f)
+                                            translationY = (1f - k) * (if (opening) 8.dp.toPx() else -6.dp.toPx())
                                         },
                                     )
                                 }

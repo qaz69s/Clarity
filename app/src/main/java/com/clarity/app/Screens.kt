@@ -411,7 +411,7 @@ private fun GroupRow(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (R
     // 浮层打开时原卡片让位（面板就是它「长大」后的样子）
     Row(
         modifier.fillMaxWidth()
-            .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; if (PxPop.group == g) PxPop.origin = b }
+            .onGloballyPositioned { val b = it.boundsInRoot(); rect = b; PxPop.track(g, b) }
             .graphicsLayer { alpha = PxPop.cardAlpha(g) }
             .pressScale(src, 0.97f)
             .clip(segmentShape(true, true)).background(Card)

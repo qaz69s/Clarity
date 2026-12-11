@@ -300,6 +300,8 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
     Box(Modifier.fillMaxSize().background(Cream).statusBarsPadding()) {
         // 与 Honk Box 相同：子页面整页替换标签页，底栏只在标签页显示
         val route = Route(tab, stack.lastOrNull())
+        // 页面层（内容 + 底栏）：策略组浮层打开时一起轻微退后，形成景深；浮层自身不在这一层里
+        Box(Modifier.fillMaxSize().popoverRecede()) {
         // 切页（.view-enter pageIn）：淡入 + 12dp 横移，方向按路由顺序；旧页 160ms 淡出
         AnimatedContent(
             targetState = route,
@@ -342,6 +344,7 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
             exit = if (Motion.on) fadeOut(tween(Motion.FAST, easing = Motion.EaseIn)) + slideOutVertically(tween(Motion.FAST, easing = Motion.EaseIn)) { navPx } else ExitTransition.None,
         ) {
             BottomBar(tab, Modifier) { tab = it }
+        }
         }
         // 策略组浮层盖在底栏之上（压暗整屏）
         GroupPopoverHost(vm)
