@@ -28,11 +28,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -310,26 +314,39 @@ private fun PopoverBody(vm: AppVm, g: String) {
                         val r = cur(prog.value)
                         translationX = (r.left - tgt().left) - (if (fromRight) r.right - tgt().right else r.left - tgt().left)
                     }
-                    // 小卡片：名称区宽度固定为原卡片的内宽，长名字在整个收回过程中截断位置不变，落回原卡片时不再闪一下
-                    val nameW = if (narrow && o.width > 0f) with(d) { o.width.toDp() } - 24.dp else null
-                    Row(if (nameW != null) hx.width(nameW) else hx.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    // 名称区：占满头部剩余宽度，但实际排版宽度随几何进度从“原卡片内宽”插值到“全部可用宽度”。
+                    // t=0 时与原卡片逐像素一致（交接不闪）；展开后名称有整行可用，不再被卡片宽度截断。
+                    // 只在 layout 阶段读进度，不触发重组。
+                    val nameStartPx = if (narrow && o.width > 0f) o.width - with(d) { 24.dp.toPx() } else -1f
+                    val growName = Modifier.layout { m, c ->
+                        val full = c.maxWidth
+                        val wPx = if (nameStartPx <= 0f || full == Constraints.Infinity) full
+                                  else mix(nameStartPx, full.toFloat(), prog.value.coerceIn(0f, 1f)).roundToInt().coerceIn(0, full)
+                        val pl = m.measure(Constraints.fixedWidth(wPx).copy(minHeight = c.minHeight, maxHeight = c.maxHeight))
+                        layout(full, pl.height) { pl.place(0, 0) }
+                    }
+                    // 完全展开后仍放不下的超长名称：自动横向滚动完整展示（不换行，头部高度保持与原卡片一致，不影响开合几何）
+                    // derivedStateOf：只在越过阈值时重组一次，不会每帧重组
+                    val settled by remember { derivedStateOf { PxPop.visible && PxPop.prog.value >= 0.995f } }
+                    val mq = if (settled && Motion.on) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1600) else Modifier
+                    val ov = if (settled) TextOverflow.Clip else TextOverflow.Ellipsis
+                    Row(hx.weight(1f).then(growName), verticalAlignment = Alignment.CenterVertically) {
                     // 头部和原卡片用完全相同的尺寸、字号、内边距与高度，收回时文字图标落在原位，不会跳
                     if (narrow) {
                         if (IconStyle.show) { GroupIcon(g, p?.icon, 38.dp); SpacerW(10.dp) }
                         Column(Modifier.weight(1f)) {
-                            Text(g, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(g, mq, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = ov)
                             // 延迟数字随右上角胶囊淡入而淡出，避免展开后重复显示
-                            TileSub(p?.now ?: p?.type ?: "", vm.delayOf(g)) { 1f - ((prog.value - 0.25f) / 0.5f).coerceIn(0f, 1f) }
+                            TileSub(p?.now ?: p?.type ?: "", vm.delayOf(g), mq) { 1f - ((prog.value - 0.25f) / 0.5f).coerceIn(0f, 1f) }
                         }
                     } else {
                         if (IconStyle.show) { GroupIcon(g, p?.icon, Dim.Badge); SpacerW(12.dp) }
                         Column(Modifier.weight(1f)) {
-                            Text(g, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text((p?.type ?: "") + " · " + (p?.now ?: "—"), color = Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(g, mq, color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = ov)
+                            Text((p?.type ?: "") + " · " + (p?.now ?: "—"), mq, color = Gray, fontSize = 12.sp, maxLines = 1, overflow = ov)
                         }
                     }
                     }
-                    if (nameW != null) Spacer(Modifier.weight(1f))
                     SpacerW(8.dp)
                     // 延迟胶囊贴着当前矩形的右边走；小卡片没有它，所以随展开淡入
                     Box(Modifier.graphicsLayer {
@@ -381,6 +398,7 @@ private fun PopoverBody(vm: AppVm, g: String) {
                                             transformOrigin = TransformOrigin(if (fromRight) 1f else 0f, 0f)
                                             translationY = (1f - k) * (if (opening) 8.dp.toPx() else -6.dp.toPx())
                                         },
+                                        nameLines = 3,
                                     )
                                 }
                                 if (pair.size == 1) Box(Modifier.weight(1f))

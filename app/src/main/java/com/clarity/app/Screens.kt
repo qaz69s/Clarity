@@ -434,7 +434,7 @@ private fun GroupRow(vm: AppVm, g: String, p: Px, modifier: Modifier, onOpen: (R
 
 /** 节点卡（2 列网格）：名称、类型、延迟；当前节点描边 */
 @Composable
-internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: Modifier) {
+internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: Modifier, nameLines: Int = 2) {
     val p = vm.P[n]
     val on = vm.P[g]?.now == n
     val pending = vm.pendingNode == n
@@ -458,7 +458,7 @@ internal fun NodeCard(vm: AppVm, g: String, n: String, gurl: String?, modifier: 
             .clickable(interactionSource = src, indication = LocalIndication.current) { vm.pickNode(g, n) }
             .padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
-        Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
+        Text(n, color = Ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, minLines = 2, maxLines = nameLines, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
         SpacerH(4.dp)
         // 类型 / 延迟固定在卡片底部，同一行的卡片无论名称几行都对齐
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
