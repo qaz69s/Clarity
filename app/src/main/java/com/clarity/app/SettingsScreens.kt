@@ -65,32 +65,15 @@ private val MODE_SHORT = mapOf("tun" to "TUN", "tproxy" to "TPROXY", "redirect" 
 fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
     LaunchedEffect(Unit) { vm.loadSettingsPage() }
     var hostedSheet by remember { mutableStateOf(false) }
-    var subSheet by remember { mutableStateOf<Provider?>(null) }
     val mp = vm.modePage
     val s = mp?.settings ?: emptyMap()
     val appsCount = mp?.appsCount ?: 0
 
     RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance())) {
-        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Card, Ink, desc = "托管配置") { hostedSheet = true } }
+        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Card, Ink, desc = "添加订阅") { hostedSheet = true } }
 
-        // ---- 托管配置：整份 config.yaml 从链接拉取 ----
+        // ---- 订阅：整份配置从链接拉取（节点订阅 proxy-providers 在编辑器里管） ----
         HostedCard(vm) { hostedSheet = true }
-        SpacerH(Dim.Gap)
-
-        // ---- 节点订阅（proxy-providers） ----
-        val prov = vm.providers
-        val names = prov?.filter { it.vehicleType != "Compatible" && it.name != "default" }
-        when {
-            vm.subsMsg != null && prov == null -> Note(vm.subsMsg!!, if (vm.subsMsg == "内核未运行") "info" else "warn")
-            prov == null -> EmptyCard("正在读取订阅…")
-            names.isNullOrEmpty() -> BentoCard(Modifier.fillMaxWidth()) {
-                Text("没有节点订阅", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
-                Text("在「编辑配置 → 添加节点订阅」里添加", color = Gray, fontSize = Type.Small)
-            }
-            else -> Column(verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
-                names.forEach { p -> SubCard(p, vm.subsExit) { subSheet = p } }
-            }
-        }
         SpacerH(Dim.Gap)
         SettingsCard {
             NavRow("编辑配置", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
@@ -127,7 +110,6 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
     }
 
     if (hostedSheet) HostedSheet(vm) { hostedSheet = false }
-    subSheet?.let { p -> SubSheet(vm, p) { subSheet = null } }
 }
 
 private val HOSTED_HOURS = listOf(0, 6, 12, 24, 72)
@@ -156,13 +138,9 @@ private fun hoursLabel(h: Int): String = when {
 private fun HostedCard(vm: AppVm, onOpen: () -> Unit) {
     val h = vm.hosted
     when {
-        vm.hostedMissing -> Note("托管配置需要新版模块：在「通用设置」里更新模块并重启后可用。", "warn")
-        h == null -> EmptyCard("正在读取托管配置…")
-        !h.active -> BentoCard(Modifier.fillMaxWidth(), onClick = onOpen) {
-            Text("托管配置", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold)
-            SpacerH(2.dp)
-            Text("未设置 · 填一个配置链接，整份配置从这里拉取，可定期自动更新", color = Gray, fontSize = Type.Small)
-        }
+        vm.hostedMissing -> Note("需要更新模块并重启", "warn")
+        h == null -> EmptyCard("正在读取订阅…")
+        !h.active -> EmptyCard("暂无订阅")
         else -> BentoCard(Modifier.fillMaxWidth(), onClick = onOpen) {
             val host = remember(h.url) { try { java.net.URI(h.url).host ?: h.url } catch (_: Exception) { h.url } }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -218,11 +196,11 @@ private fun HostedSheet(vm: AppVm, onDismiss: () -> Unit) {
     val urlChanged = u != curUrl
     val changed = urlChanged || name.trim() != (h?.name ?: "") || hours != (h?.interval ?: -1)
     Sheet(
-        "托管配置",
-        "从链接拉取整份配置替换 config.yaml（自动备份）。编辑器里添加的节点订阅会保留，其他手动改动会被覆盖。",
+        if (h?.active == true) "订阅" else "添加订阅",
+        null,
         onDismiss = { if (busy == null) onDismiss() },
     ) {
-        InputField(url, "配置链接 https://…", keyboard = KeyboardType.Uri) { url = it; err = null }
+        InputField(url, "订阅链接", keyboard = KeyboardType.Uri) { url = it; err = null }
         SpacerH(8.dp)
         InputField(name, "名称（可选）", mono = false) { name = it }
         SpacerH(14.dp)
@@ -251,10 +229,10 @@ private fun HostedSheet(vm: AppVm, onDismiss: () -> Unit) {
         }
         if (h?.active == true) {
             SpacerH(10.dp)
-            GhostButton("移除托管", enabled = busy == null, busy = busy == "remove") { askRemove = true }
+            GhostButton("删除订阅", enabled = busy == null, busy = busy == "remove") { askRemove = true }
         }
     }
-    if (askRemove) ConfirmSheet("移除托管配置？", "不再从这个链接更新，当前的 config.yaml 保持不变。", "移除", danger = true, onDismiss = { askRemove = false }) {
+    if (askRemove) ConfirmSheet("删除订阅？", "不再从这个链接更新，当前配置保持不变。", "删除", danger = true, onDismiss = { askRemove = false }) {
         askRemove = false
         vm.saveHosted("", "", 0, updateNow = false, done = onDismiss)
     }

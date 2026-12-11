@@ -829,7 +829,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val r = Root.hostedSet(url, name, hours)
                 if (r?.optString("status") != "ok") { say(r?.str("message") ?: "保存失败"); return@launch }
                 when {
-                    url.isEmpty() -> { say("已移除托管配置，当前配置保持不变"); done() }
+                    url.isEmpty() -> { say("已删除订阅"); done() }
                     updateNow -> { if (runHostedUpdate()) done() }
                     else -> { say("已保存"); done() }
                 }

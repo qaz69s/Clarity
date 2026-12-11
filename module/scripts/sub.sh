@@ -131,7 +131,7 @@ result() { # status message
 }
 
 do_update() {
-  [ -n "$(rd url)" ] || { result error "未设置托管配置链接"; return 1; }
+  [ -n "$(rd url)" ] || { result error "未设置订阅链接"; return 1; }
   # one update at a time (manual tap while the timer fires); stale lock after 5 min
   if ! mkdir "$SUB_LOCK" 2>/dev/null; then
     _age=$(( $(now) - $(date -r "$SUB_LOCK" +%s 2>/dev/null || echo 0) ))
