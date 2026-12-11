@@ -54,7 +54,7 @@ import java.util.Locale
 
 // ======================= 配置：订阅卡片、编辑器（Honk Box ConfigScreens 对应）=======================
 
-private fun gb(n: Long): String {
+internal fun gb(n: Long): String {
     if (n >= 1073741824L) {
         val g = n / 1073741824.0
         val s = if (g >= 100) String.format(Locale.US, "%.0f", g) else String.format(Locale.US, if (g >= 10) "%.1f" else "%.2f", g).trimEnd('0').trimEnd('.')
@@ -143,7 +143,7 @@ fun EditorScreen(vm: AppVm, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = Dim.Page)) {
         SubHeader("编辑配置", { if (dirty) sheet = "leave" else onBack() })
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("添加订阅", enabled = !readOnly) { sheet = "sub" }
+            Pill("添加节点订阅", enabled = !readOnly) { sheet = "sub" }
             Pill("备份/回滚") { vm.loadBackups(); sheet = "backups" }
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
@@ -233,7 +233,7 @@ private fun SubInsertSheet(onDismiss: () -> Unit, onInsert: (String, String, Int
     var url by remember { mutableStateOf("") }
     var iv by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
-    Sheet("添加订阅", "插入到编辑器，保存后生效。", onDismiss = onDismiss) {
+    Sheet("添加节点订阅", "插入 proxy-providers，保存后生效；托管配置自动更新时会保留。", onDismiss = onDismiss) {
         InputField(name, "名称") { name = it }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
         InputField(url, "订阅链接", keyboard = KeyboardType.Uri) { url = it; err = null }

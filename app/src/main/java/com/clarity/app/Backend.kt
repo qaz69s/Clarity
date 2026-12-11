@@ -279,6 +279,18 @@ object Root {
             parseObj(o.out) ?: JSONObject().put("status", "error").put("message", o.err.ifBlank { "无输出" }.takeLast(300))
         }
 
+    // ---- 托管配置（sub.sh）：整份 config.yaml 从链接拉取，手动或按间隔自动更新 ----
+
+    /** null = 模块里还没有 sub.sh（需要更新模块并重启） */
+    suspend fun hostedStatus(): Hosted? = parseObj(rx(sh("$SCRIPTS/sub.sh status --json"), 15_000).out)?.let { Hosted.from(it) }
+
+    suspend fun hostedSet(url: String, name: String, hours: Int): JSONObject? =
+        parseObj(exec(sh("$SCRIPTS/sub.sh set ${q("url=$url")} ${q("name=$name")} ${q("interval=$hours")}"), 30_000).out)
+
+    suspend fun hostedUpdate(): JSONObject = exec(sh("$SCRIPTS/sub.sh update --json"), 200_000).let { o ->
+        parseObj(o.out.lines().lastOrNull { it.trimStart().startsWith("{") }) ?: JSONObject().put("status", "error").put("message", o.err.ifBlank { o.out }.ifBlank { "无输出" }.takeLast(300))
+    }
+
     suspend fun configBackups(): List<Backup> = parseArr(rx(sh("$SCRIPTS/config.sh backups --json")).out).objects().map {
         Backup(it.optString("id"), it.optLong("size"), it.optString("time"))
     }
@@ -657,6 +669,37 @@ data class Px(
 }
 
 data class SubInfo(val upload: Long, val download: Long, val total: Long, val expire: Long)
+
+/** sub.sh status --json */
+data class Hosted(
+    val url: String,
+    val name: String,
+    /** 小时；0 = 只手动更新；-1 = 从没设置过 */
+    val interval: Int,
+    /** 服务器 profile-update-interval 建议的小时数，0 = 没有 */
+    val intervalHint: Int,
+    val lastOk: Long,
+    val lastTry: Long,
+    val lastStatus: String,
+    val lastMsg: String,
+    val upload: Long,
+    val download: Long,
+    val total: Long,
+    val expire: Long,
+    val scheduled: Boolean,
+) {
+    val active get() = url.isNotEmpty()
+    companion object {
+        fun from(j: JSONObject) = Hosted(
+            url = j.optString("url"), name = j.optString("name"),
+            interval = j.optInt("interval", -1), intervalHint = j.optInt("interval_hint", 0),
+            lastOk = j.optLong("last_ok"), lastTry = j.optLong("last_try"),
+            lastStatus = j.optString("last_status"), lastMsg = j.optString("last_msg"),
+            upload = j.optLong("upload"), download = j.optLong("download"), total = j.optLong("total"), expire = j.optLong("expire"),
+            scheduled = j.optBoolean("scheduled", false),
+        )
+    }
+}
 
 /** /providers/proxies 里的一项 */
 data class Provider(
