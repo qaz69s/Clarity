@@ -64,18 +64,23 @@ private val MODE_SHORT = mapOf("tun" to "TUN", "tproxy" to "TPROXY", "redirect" 
 @Composable
 fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
     LaunchedEffect(Unit) { vm.loadSettingsPage() }
-    var hostedSheet by remember { mutableStateOf(false) }
     val mp = vm.modePage
     val s = mp?.settings ?: emptyMap()
     val appsCount = mp?.appsCount ?: 0
 
     RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = navClearance())) {
-        Header(null, "订阅与设置") { RoundButton(Glyph.Plus, Card, Ink, desc = "添加订阅") { hostedSheet = true } }
+        Header(null, "订阅与设置")
 
-        // ---- 订阅：整份配置从链接拉取（节点订阅 proxy-providers 在编辑器里管） ----
-        HostedCard(vm) { hostedSheet = true }
-        SpacerH(Dim.Gap)
+        // ---- 订阅管理（二级页）+ 编辑配置（节点订阅 proxy-providers 在编辑器里管） ----
         SettingsCard {
+            val cur = vm.hostedSubs?.firstOrNull { it.active }
+            NavRow("订阅管理", null, when {
+                vm.hostedMissing -> "需要更新模块"
+                cur != null -> cur.name.ifBlank { "使用中" }
+                vm.hostedSubs?.isEmpty() == true -> "未添加"
+                else -> null
+            }, valueColor = if (vm.hostedMissing) Orange else null) { open(Sub.Subs) }
+            InsetDivider()
             NavRow("编辑配置", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
         }
 
@@ -109,7 +114,6 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
         SpacerH(8.dp)
     }
 
-    if (hostedSheet) HostedSheet(vm) { hostedSheet = false }
 }
 
 private val HOSTED_HOURS = listOf(0, 6, 12, 24, 72)
@@ -133,108 +137,115 @@ private fun hoursLabel(h: Int): String = when {
     else -> "每 $h 小时更新"
 }
 
-/** 托管配置卡：名称 / 链接域名、自动更新间隔、流量与到期（服务器给了 subscription-userinfo 时）、上次更新 */
+// ======================= 订阅管理（二级页） =======================
+
 @Composable
-private fun HostedCard(vm: AppVm, onOpen: () -> Unit) {
-    val h = vm.hosted
-    when {
-        vm.hostedMissing -> Note("需要更新模块并重启", "warn")
-        h == null -> EmptyCard("正在读取订阅…")
-        !h.active -> EmptyCard("暂无订阅")
-        else -> BentoCard(Modifier.fillMaxWidth(), onClick = onOpen) {
-            val host = remember(h.url) { try { java.net.URI(h.url).host ?: h.url } catch (_: Exception) { h.url } }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(h.name.ifBlank { host }, Modifier.weight(1f), color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (vm.hostedBusy == "update") CircularProgressIndicator(Modifier.size(14.dp), color = Orange, strokeWidth = 2.dp)
-                else Tag(hoursLabel(h.interval.coerceAtLeast(0)), if (h.interval > 0) GreenSoft else Beige, if (h.interval > 0) Green else Muted)
-            }
-            if (h.name.isNotBlank()) Text(host, color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SpacerH(10.dp)
-            val expire = if (h.expire > 0) java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(h.expire * 1000)) + " 到期" else ""
-            if (h.total > 0) {
-                val used = h.upload + h.download
-                val pct = (used.toFloat() / h.total).coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Beige)) {
-                    Box(Modifier.fillMaxWidth(pct).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (pct > 0.9f) Red else Orange))
-                }
-                SpacerH(8.dp)
-                Row {
-                    Text("已用 ${gb(used)} / ${gb(h.total)}", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
-                    if (expire.isNotEmpty()) Text(expire, color = Gray, fontSize = Type.Small, maxLines = 1)
-                }
-                SpacerH(4.dp)
-            }
-            val failed = h.lastStatus == "error" || h.lastStatus == "invalid"
-            val line = when {
-                failed -> h.lastMsg.ifBlank { "上次更新失败" }
-                h.lastOk > 0 -> agoEpoch(h.lastOk) + "更新" + if (h.total <= 0 && expire.isNotEmpty()) " · $expire" else ""
-                else -> "还没有更新过"
-            }
-            Text(line, color = if (failed) Red else Gray, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+fun SubsScreen(vm: AppVm, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { vm.loadHosted() }
+    var sheet by remember { mutableStateOf<String?>(null) }   // "new" | 订阅 id
+    val list = vm.hostedSubs
+    RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
+        SubHeader("订阅管理", onBack) {
+            if (!vm.hostedMissing) RoundButton(Glyph.Plus, Card, Ink, desc = "添加订阅", busy = vm.hostedBusy == "new") { sheet = "new" }
         }
+        when {
+            vm.hostedMissing -> Note("需要更新模块并重启", "warn")
+            list == null -> EmptyCard("正在读取…")
+            list.isEmpty() -> EmptyCard("暂无订阅")
+            else -> Column(verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
+                list.forEach { h -> HostedItem(h, vm.hostedBusy?.startsWith(h.id + ":") == true) { sheet = h.id } }
+            }
+        }
+    }
+    sheet?.let { k ->
+        val h = if (k == "new") null else list?.firstOrNull { it.id == k }
+        if (k == "new" || h != null) SubEditSheet(vm, h) { sheet = null }
     }
 }
 
-/** 托管配置：链接 / 名称 / 自动更新间隔；保存并更新、立即更新、移除 */
+/** 一个订阅：名称 + 使用中、链接域名、流量与到期、上次更新 */
 @Composable
-private fun HostedSheet(vm: AppVm, onDismiss: () -> Unit) {
-    val h = vm.hosted
-    val curUrl = h?.url ?: ""
-    var url by remember { mutableStateOf(curUrl) }
-    var name by remember { mutableStateOf(h?.name ?: "") }
-    val initHours = when {
-        h == null -> 24
-        h.interval >= 0 && h.active -> h.interval
-        h.intervalHint > 0 -> h.intervalHint
-        else -> 24
+private fun HostedItem(h: Hosted, busy: Boolean, onOpen: () -> Unit) {
+    BentoCard(Modifier.fillMaxWidth(), onClick = onOpen) {
+        val host = remember(h.url) { try { java.net.URI(h.url).host ?: h.url } catch (_: Exception) { h.url } }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(h.name.ifBlank { host }, Modifier.weight(1f), color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when {
+                busy -> CircularProgressIndicator(Modifier.size(14.dp), color = Orange, strokeWidth = 2.dp)
+                h.active -> Tag("使用中", GreenSoft, Green)
+                else -> Tag("待机")
+            }
+        }
+        Text(host, color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SpacerH(10.dp)
+        val expire = if (h.expire > 0) java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(h.expire * 1000)) + " 到期" else ""
+        if (h.total > 0) {
+            val used = h.upload + h.download
+            val pct = (used.toFloat() / h.total).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Beige)) {
+                Box(Modifier.fillMaxWidth(pct).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (pct > 0.9f) Red else Orange))
+            }
+            SpacerH(8.dp)
+            Row {
+                Text("已用 ${gb(used)} / ${gb(h.total)}", Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1)
+                if (expire.isNotEmpty()) Text(expire, color = Gray, fontSize = Type.Small, maxLines = 1)
+            }
+            SpacerH(4.dp)
+        }
+        val failed = h.lastStatus == "error" || h.lastStatus == "invalid"
+        val line = when {
+            failed -> h.lastMsg.ifBlank { "上次更新失败" }
+            h.lastOk > 0 -> agoEpoch(h.lastOk) + "更新 · " + hoursLabel(h.interval) + if (h.total <= 0 && expire.isNotEmpty()) " · $expire" else ""
+            else -> "还没有更新过 · " + hoursLabel(h.interval)
+        }
+        Text(line, color = if (failed) Red else Gray, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    var hours by remember { mutableStateOf(initHours) }
+}
+
+/** 添加 / 管理一个订阅：名称、链接、自动更新；立即更新、使用、删除 */
+@Composable
+private fun SubEditSheet(vm: AppVm, h: Hosted?, onDismiss: () -> Unit) {
+    var url by remember { mutableStateOf(h?.url ?: "") }
+    var name by remember { mutableStateOf(h?.name ?: "") }
+    var hours by remember { mutableStateOf(h?.interval ?: 24) }
     var err by remember { mutableStateOf<String?>(null) }
     var askRemove by remember { mutableStateOf(false) }
     val busy = vm.hostedBusy
+    val mine = h != null && busy?.startsWith(h.id + ":") == true
     val u = url.trim()
-    val urlChanged = u != curUrl
-    val changed = urlChanged || name.trim() != (h?.name ?: "") || hours != (h?.interval ?: -1)
-    Sheet(
-        if (h?.active == true) "订阅" else "添加订阅",
-        null,
-        onDismiss = { if (busy == null) onDismiss() },
-    ) {
-        InputField(url, "订阅链接", keyboard = KeyboardType.Uri) { url = it; err = null }
+    val urlChanged = h != null && u != h.url
+    val changed = h != null && (urlChanged || name.trim() != h.name || hours != h.interval)
+    Sheet(if (h == null) "添加订阅" else h.name.ifBlank { "订阅" }, null, onDismiss = { if (!mine && busy != "new") onDismiss() }) {
+        InputField(name, "名称", mono = false) { name = it }
         SpacerH(8.dp)
-        InputField(name, "名称（可选）", mono = false) { name = it }
+        InputField(url, "订阅链接", keyboard = KeyboardType.Uri) { url = it; err = null }
         SpacerH(14.dp)
-        Text("自动更新", color = Gray, fontSize = Type.Small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        // 不在预设里的间隔（服务器建议的 / 以前设的）就近选一个
+        Text("自动更新", Modifier.padding(start = 4.dp, bottom = 8.dp), color = Gray, fontSize = Type.Small, fontWeight = FontWeight.SemiBold)
         val sel = HOSTED_HOURS.indexOf(hours).takeIf { it >= 0 } ?: HOSTED_HOURS.indices.minByOrNull { kotlin.math.abs(HOSTED_HOURS[it] - hours) } ?: 3
         Segmented(HOSTED_LABELS, sel) { hours = HOSTED_HOURS[it] }
-        if (hours > 0 && HOSTED_HOURS.indexOf(hours) < 0) Text(hoursLabel(hours), Modifier.padding(start = 4.dp, top = 6.dp), color = Gray, fontSize = Type.Small)
         err?.let { Text(it, Modifier.padding(top = 8.dp), color = Red, fontSize = 12.sp) }
         SpacerH(16.dp)
-        PrimaryButton(
-            when {
-                busy == "update" -> "正在更新"
-                urlChanged || !(h?.active ?: false) -> "保存并更新"
-                changed -> "保存"
-                else -> "立即更新"
-            },
-            enabled = busy == null && u.isNotEmpty(), busy = busy == "update" || busy == "save",
-        ) {
-            if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(u)) { err = "请输入 http(s) 链接"; return@PrimaryButton }
-            when {
-                urlChanged || !(h?.active ?: false) -> vm.saveHosted(u, name.trim(), hours, updateNow = true, done = onDismiss)
-                changed -> vm.saveHosted(u, name.trim(), hours, updateNow = false, done = onDismiss)
-                else -> vm.updateHosted(onDismiss)
+        fun valid(): Boolean = Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(u).also { if (!it) err = "请输入 http(s) 链接" }
+        when {
+            h == null -> PrimaryButton("添加", enabled = busy == null && u.isNotEmpty(), busy = busy == "new") {
+                if (valid()) vm.addSub(u, name.trim(), hours, onDismiss)
+            }
+            changed -> PrimaryButton("保存", enabled = busy == null && u.isNotEmpty(), busy = busy == "${h.id}:save") {
+                if (valid()) vm.saveSub(h.id, u, name.trim(), hours, urlChanged, onDismiss)
+            }
+            else -> PrimaryButton("立即更新", enabled = busy == null, busy = busy == "${h.id}:update") { vm.updateSub(h.id) }
+        }
+        if (h != null) {
+            SpacerH(10.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!h.active) GhostButton("使用此订阅", Modifier.weight(1f), enabled = busy == null, busy = busy == "${h.id}:use") { vm.useSub(h.id, onDismiss) }
+                GhostButton("删除", Modifier.weight(1f), enabled = busy == null, busy = busy == "${h.id}:remove") { askRemove = true }
             }
         }
-        if (h?.active == true) {
-            SpacerH(10.dp)
-            GhostButton("删除订阅", enabled = busy == null, busy = busy == "remove") { askRemove = true }
-        }
     }
-    if (askRemove) ConfirmSheet("删除订阅？", "不再从这个链接更新，当前配置保持不变。", "删除", danger = true, onDismiss = { askRemove = false }) {
+    if (askRemove && h != null) ConfirmSheet("删除订阅？", if (h.active) "当前配置保持不变。" else "不再从这个链接更新。", "删除", danger = true, onDismiss = { askRemove = false }) {
         askRemove = false
-        vm.saveHosted("", "", 0, updateNow = false, done = onDismiss)
+        vm.removeSub(h.id, onDismiss)
     }
 }
 
