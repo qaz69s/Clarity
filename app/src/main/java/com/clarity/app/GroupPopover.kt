@@ -372,23 +372,21 @@ private fun PopoverBody(vm: AppVm, g: String) {
                         color = Gray, fontSize = Type.Body,
                     )
                 } else {
-                    // 全部节点：两列，同一行等高；超出最大高度时可滚动
-                    Column(
+                    // 全部节点：两列，所有卡片统一高度（取最高那张），超出最大高度时可滚动
+                    Box(
                         Modifier.fillMaxWidth().weight(1f, fill = false)
                             .verticalScroll(rememberScrollState())
                             .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        members.chunked(2).forEachIndexed { ri, pair ->
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                pair.forEachIndexed { ci, n ->
-                                    val i = ri * 2 + ci
+                        androidx.compose.ui.layout.Layout(
+                            content = {
+                                members.forEachIndexed { i, n ->
                                     // 打开：等外框长到一半多再交错淡入 + 上浮 + 微放大；
                                     // 关闭：在外框收窄、裁到它们之前就整体淡出并向头部收拢，不会出现被切掉一半的节点卡
                                     val stag = if (Motion.full) 0.03f * minOf(i, 8) else 0f
                                     NodeCard(
                                         vm, g, n, p?.testUrl,
-                                        Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                                        Modifier.graphicsLayer {
                                             val t = prog.value
                                             val k = if (opening) ease((t - 0.38f - stag) / 0.42f)
                                                     else ease((t - 0.62f) / 0.3f)
@@ -401,7 +399,17 @@ private fun PopoverBody(vm: AppVm, g: String) {
                                         nameLines = 3,
                                     )
                                 }
-                                if (pair.size == 1) Box(Modifier.weight(1f))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { ms, c ->
+                            val gap = 8.dp.roundToPx()
+                            val w = ((c.maxWidth - gap) / 2).coerceAtLeast(0)
+                            val h = ms.maxOfOrNull { it.maxIntrinsicHeight(w) } ?: 0
+                            val ps = ms.map { it.measure(Constraints.fixed(w, h)) }
+                            val rows = (ps.size + 1) / 2
+                            val total = (rows * h + (rows - 1).coerceAtLeast(0) * gap).coerceAtLeast(0)
+                            layout(c.maxWidth, total) {
+                                ps.forEachIndexed { i, pl -> pl.place((i % 2) * (w + gap), (i / 2) * (h + gap)) }
                             }
                         }
                     }

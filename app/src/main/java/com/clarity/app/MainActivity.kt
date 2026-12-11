@@ -153,22 +153,29 @@ private fun ClarityRoot(act: MainActivity) {
     val dark = ThemeState.dark
     LaunchedEffect(dark) { act.applyBars(dark) }
 
-    var boot by remember { mutableStateOf<Boot>(Boot.Splash("正在获取 root 权限…")) }
+    // 上次检查通过（同一个内置模块版本）就直接进主界面，root / 模块检查在后台跑；
+    // 只有检查结果不是“正常”时才切到对应的提示。避免每次冷启动都在转圈页等 su 启动好几秒。
+    val bootPrefs = remember { act.getSharedPreferences("boot", android.content.Context.MODE_PRIVATE) }
+    val bootOkKey = BuildConfig.MODULE_VERSION
+    var boot by remember {
+        mutableStateOf<Boot>(if (bootPrefs.getString("okFor", null) == bootOkKey) Boot.Ready else Boot.Splash("正在获取 root 权限…"))
+    }
     val installLog = remember { mutableStateListOf<String>() }
     var installOk by remember { mutableStateOf<Boolean?>(null) }
     var checkSeq by remember { mutableStateOf(0) }
     val ctx = LocalContext.current
 
     LaunchedEffect(checkSeq) {
-        boot = Boot.Splash("正在获取 root 权限…")
+        val fast = boot is Boot.Ready
+        if (!fast) boot = Boot.Splash("正在获取 root 权限…")
+        // 快速进入时主界面已经在用常驻 shell，这里不再额外预热
+        if (!fast) repeat(2) { thread { ShellPool.run(":", 15_000) } }
         val root = withContext(Dispatchers.IO) { RootShell.hasRoot(force = true) }
-        if (!root) { boot = Boot.NoRoot; return@LaunchedEffect }
-        // 预热两个常驻 root shell，首屏的脚本调用不用再等 su 启动（原 KsuBridge 的做法）
-        repeat(2) { thread { ShellPool.run(":", 15_000) } }
-        boot = Boot.Splash("正在检查模块…")
+        if (!root) { bootPrefs.edit().remove("okFor").apply(); boot = Boot.NoRoot; return@LaunchedEffect }
+        if (!fast) boot = Boot.Splash("正在检查模块…")
         val st = withContext(Dispatchers.IO) { ModuleManager.state() }
         val bundled = BuildConfig.MODULE_VERSION
-        boot = when {
+        val next = when {
             !st.installed && st.pendingReboot -> Boot.Ask("需要重启", "模块已安装，重启手机后生效。", "立即重启", "稍后", "reboot", "exit")
             !st.installed -> Boot.Ask("安装 Clarity 模块", "设备上还没有 Clarity 模块。App 内置了 $bundled，现在安装吗？\n\n安装后需要重启一次。", "安装", "退出", "install", "exit")
             st.removing -> Boot.Ask("模块将被卸载", "模块已在管理器里标记为卸载，重启后会移除。要重新安装吗？", "重新安装", "仍然打开", "install", "open")
@@ -178,6 +185,9 @@ private fun ClarityRoot(act: MainActivity) {
                 Boot.Ready
             }
         }
+        if (next is Boot.Ready) bootPrefs.edit().putString("okFor", bootOkKey).apply()
+        else bootPrefs.edit().remove("okFor").apply()
+        if (!(fast && next is Boot.Ready)) boot = next
     }
 
     val scheme = if (dark) darkColorScheme(primary = Orange, background = Cream, surface = Card, onSurface = Ink)
