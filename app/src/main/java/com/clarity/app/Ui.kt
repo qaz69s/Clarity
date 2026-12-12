@@ -5,7 +5,11 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asAndroidBitmap
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import com.caverock.androidsvg.RenderOptions
+import com.caverock.androidsvg.SVG
 import android.util.Base64
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -970,8 +974,27 @@ object GroupIcons {
     private fun key(url: String) = MessageDigest.getInstance("MD5").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
     private fun decode(b: ByteArray?): ImageBitmap? = try {
-        b?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+        b?.let { if (isSvg(it)) svgBitmap(it) else BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     } catch (_: Exception) { null }
+
+    private fun isSvg(b: ByteArray): Boolean {
+        val head = String(b, 0, minOf(b.size, 1024), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        return head.startsWith("<svg") || ((head.startsWith("<?xml") || head.startsWith("<!")) && head.contains("<svg"))
+    }
+
+    /** SVG → 位图（AndroidSVG）：按 viewBox 等比渲染，长边 [px] 像素 */
+    private fun svgBitmap(b: ByteArray, px: Int = 128): ImageBitmap? {
+        val svg = SVG.getFromString(String(b, Charsets.UTF_8))
+        val vb = svg.documentViewBox
+        val w0 = vb?.width()?.takeIf { it > 0f } ?: svg.documentWidth.takeIf { it > 0f } ?: px.toFloat()
+        val h0 = vb?.height()?.takeIf { it > 0f } ?: svg.documentHeight.takeIf { it > 0f } ?: px.toFloat()
+        if (vb == null) svg.setDocumentViewBox(0f, 0f, w0, h0)
+        val k = px / maxOf(w0, h0)
+        val w = maxOf(1, Math.round(w0 * k)); val h = maxOf(1, Math.round(h0 * k))
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        svg.renderToCanvas(Canvas(bmp), RenderOptions().viewPort(0f, 0f, w.toFloat(), h.toFloat()))
+        return bmp.asImageBitmap()
+    }
 
     suspend fun load(ctx: Context, url: String): ImageBitmap? {
         mem[url]?.let { return it }
@@ -1051,6 +1074,20 @@ fun GroupIcon(name: String, url: String?, size: Dp) {
             (name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").take(1).ifEmpty { "?" }).uppercase(),
             color = if (bare) Ink else Muted, fontWeight = FontWeight.Black, fontSize = (size.value * (if (bare) 0.5f else 0.38f)).sp,
         )
+    }
+}
+
+/** 出口 IP 国旗（圆形，HatScripts/circle-flags SVG，走 GroupIcons 缓存）；国家代码无效或加载失败时不显示 */
+@Composable
+fun ExitFlag(cc: String?, size: Dp, modifier: Modifier = Modifier) {
+    val code = cc?.trim()?.lowercase()?.takeIf { Regex("^[a-z]{2}$").matches(it) }
+    if (code != null) {
+        val ctx = LocalContext.current
+        val url = "https://hatscripts.github.io/circle-flags/flags/$code.svg"
+        val bmp by produceState(GroupIcons.peek(url), url) {
+            if (value == null) value = GroupIcons.load(ctx, url)
+        }
+        bmp?.let { Image(it, code.uppercase(), modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop) }
     }
 }
 
