@@ -400,7 +400,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun members(g: String, q: String): List<String> {
         val grp = P[g] ?: return emptyList()
-        frozen[g]?.let { fz -> if (q.isEmpty()) return fz.filter { it in grp.all } }
+        // 只有成员集合没变时才复用冻结的顺序；改名 / 重新拉取订阅后成员变了就重算
+        frozen[g]?.let { fz -> if (q.isEmpty() && fz.size == grp.all.size && fz.toSet() == grp.all.toSet()) return fz }
         var list = grp.all
         if (q.isNotEmpty()) list = list.filter { it.lowercase().contains(q) }
         if (hideTimeout) list = list.filter { val x = delayOf(it, 0, grp.testUrl); x == null || x != 0 }
