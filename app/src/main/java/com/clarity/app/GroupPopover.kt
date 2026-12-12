@@ -83,6 +83,9 @@ private data class PartShape(val x: Float, val w: Float, val h: Float, val r: Fl
  * 关闭时面板缩回原卡片的位置。全部在绘制阶段读进度（背景圆角矩形插值 + 内容裁剪），不逐帧重排。
  */
 object PxPop {
+    /** 节点订阅浮层的 key 前缀（与策略组名区分） */
+    const val PROV = "\u0001sub:"
+    fun isProv(g: String) = g.startsWith(PROV)
     var group by mutableStateOf<String?>(null)
         private set
     var visible by mutableStateOf(false)
@@ -213,7 +216,9 @@ private fun PopoverBody(vm: AppVm, g: String) {
     val hostOff = PxPop.hostOff
     val navPx = with(d) { navClearance().toPx() }
     val p = vm.P[g]
-    val members = vm.members(g, PxPop.query.trim().lowercase())
+    val prov = PxPop.isProv(g)
+    val members = if (prov) nodeSubs(vm.providers).firstOrNull { it.name == provName(g) }?.proxies?.map { it.name }.orEmpty()
+                  else vm.members(g, PxPop.query.trim().lowercase())
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
@@ -222,7 +227,7 @@ private fun PopoverBody(vm: AppVm, g: String) {
         val r0 = with(d) { Dim.CardRadius.toPx() }
         val r1 = with(d) { 26.dp.toPx() }
         val rows = ((members.size + 1) / 2).coerceAtLeast(1)
-        val wantH = with(d) { (72.dp + 72.dp * rows + 14.dp).toPx() }
+        val wantH = with(d) { (72.dp + 72.dp * rows + 14.dp + (if (prov) 50.dp else 0.dp)).toPx() }
         val bottomLimit = h - navPx + with(d) { 40.dp.toPx() }
         val maxH = minOf(h * 0.72f, bottomLimit - pad).coerceAtLeast(with(d) { 220.dp.toPx() })
         val o = PxPop.origin.translate(-hostOff)
@@ -302,6 +307,11 @@ private fun PopoverBody(vm: AppVm, g: String) {
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
             Column(Modifier.fillMaxWidth()) {
+                // 节点订阅：头部与原卡片同内容同高度，下面多一行操作
+                if (prov) {
+                    ProvPanelHead(vm, g, headH) { prog.value }
+                    ProvPanelActions(vm, g, Modifier.graphicsLayer { alpha = ease(if (opening) (prog.value - 0.3f) / 0.45f else (prog.value - 0.62f) / 0.3f) })
+                } else
                 // 头部：再点一次（原卡片的位置）就收回
                 Row(
                     Modifier.fillMaxWidth().height(headH)

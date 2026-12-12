@@ -141,7 +141,7 @@ private fun hoursLabel(h: Int): String = when {
 
 @Composable
 fun SubsScreen(vm: AppVm, onBack: () -> Unit) {
-    LaunchedEffect(Unit) { vm.loadHosted() }
+    LaunchedEffect(Unit) { vm.loadHosted(); vm.loadSubs() }
     var sheet by remember { mutableStateOf<String?>(null) }   // "new" | 订阅 id
     val list = vm.hostedSubs
     RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
@@ -156,6 +156,8 @@ fun SubsScreen(vm: AppVm, onBack: () -> Unit) {
                 list.forEach { h -> HostedItem(h, vm.hostedBusy?.startsWith(h.id + ":") == true) { sheet = h.id } }
             }
         }
+        // 节点订阅（proxy-providers）：点按展开成浮层，可测速、更新、改链接
+        ProvSection(vm)
     }
     sheet?.let { k ->
         val h = if (k == "new") null else list?.firstOrNull { it.id == k }
@@ -251,7 +253,7 @@ private fun SubEditSheet(vm: AppVm, h: Hosted?, onDismiss: () -> Unit) {
 
 /** 订阅详情：可改链接（写回 config.yaml 并重启）、立即更新 */
 @Composable
-private fun SubSheet(vm: AppVm, p: Provider, onDismiss: () -> Unit) {
+internal fun SubSheet(vm: AppVm, p: Provider, onDismiss: () -> Unit) {
     val remote = p.vehicleType == "HTTP"
     val cur = vm.providerUrls[p.name]
     var url by remember(cur) { mutableStateOf(cur ?: "") }

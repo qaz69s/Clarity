@@ -507,6 +507,10 @@ object Api {
     suspend fun closeConn(id: String) = mc("DELETE", "/connections/${enc(id)}")
     suspend fun closeAll() = mc("DELETE", "/connections")
     suspend fun setRunMode(m: String) = mc("PATCH", "/configs", JSONObject().put("mode", m))
+    /** 单个节点测速：返回毫秒，超时 / 失败抛异常 */
+    suspend fun proxyDelay(name: String, url: String?): Int =
+        (mc("GET", "/proxies/${enc(name)}/delay?url=${enc(url ?: TEST_URL)}&timeout=5000", null, 8000) as? JSONObject)?.optInt("delay", 0) ?: 0
+
     suspend fun updateProvider(name: String) = mc("PUT", "/providers/proxies/${enc(name)}", null, 60_000)
 
     /** 内存占用（只在直连时读，脚本转发会卡在流上） */
