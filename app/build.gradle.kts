@@ -114,4 +114,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("com.caverock:androidsvg-aar:1.4")   // SVG 解码：策略组 SVG 图标 + 出口国旗
 }

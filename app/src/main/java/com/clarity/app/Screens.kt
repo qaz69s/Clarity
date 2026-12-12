@@ -249,10 +249,13 @@ private fun IpQualityRow(vm: AppVm) {
         val org = listOfNotNull(q.org, q.asn?.let { "AS$it" }).joinToString(" · ")
         if (org.isNotEmpty()) {
             SpacerH(4.dp)
-            Text(
-                org, Modifier.widthIn(max = 260.dp).pulseAlpha(vm.ipqLoading, 0.45f, 1000),
-                color = Gray, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(Modifier.pulseAlpha(vm.ipqLoading, 0.45f, 1000), verticalAlignment = Alignment.CenterVertically) {
+                ExitFlag(q.geo, 14.dp, Modifier.padding(end = 5.dp))
+                Text(
+                    org, Modifier.widthIn(max = 260.dp),
+                    color = Gray, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
