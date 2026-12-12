@@ -817,8 +817,63 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun updateProvider(name: String, done: () -> Unit) {
         updatingProvider = name
         viewModelScope.launch {
-            try { Api.updateProvider(name); say("订阅已更新"); done(); loadSubs() } catch (e: Exception) { say("更新失败：" + err(e)) }
+            try { Api.updateProvider(name); say("订阅已更新"); done(); loadSubs(); loadProxies() } catch (e: Exception) { say("更新失败：" + err(e)) }
             updatingProvider = null
+        }
+    }
+
+    /** 节点订阅测速：逐个节点测，四路并发，结果写进 D（节点页同步显示） */
+    var provTesting by mutableStateOf<String?>(null)
+    fun testProvider(name: String) {
+        if (provTesting != null) return
+        val nodes = providers?.firstOrNull { it.name == name }?.proxies?.map { it.name }.orEmpty()
+        if (nodes.isEmpty()) return
+        provTesting = name
+        viewModelScope.launch {
+            val q = ArrayDeque(nodes)
+            val lock = Mutex()
+            suspend fun worker() {
+                while (true) {
+                    val n = lock.withLock { q.removeFirstOrNull() } ?: return
+                    D[n] = try { Api.proxyDelay(n, null) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; 0 }
+                }
+            }
+            (1..4).map { launch { worker() } }.forEach { it.join() }
+            provTesting = null
+            say("测速完成：${nodes.count { (D[it] ?: 0) > 0 }} / ${nodes.size} 个可用")
+        }
+    }
+
+    /** 更新全部 http 节点订阅；quiet = 托管配置更新后自动跟着刷新，只在失败时提示 */
+    var updatingAll by mutableStateOf(false)
+    fun updateAllProviders(quiet: Boolean) {
+        if (updatingAll) return
+        updatingAll = true
+        viewModelScope.launch {
+            try {
+                val names = try { Provider.listFrom(Api.providers()).filter { it.vehicleType == "HTTP" }.map { it.name } }
+                    catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; emptyList() }
+                var fail = 0
+                for (n in names) {
+                    updatingProvider = n
+                    try { Api.updateProvider(n) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; fail++ }
+                }
+                updatingProvider = null
+                if (names.isNotEmpty()) { loadSubs(); loadProxies() }
+                if (!quiet || fail > 0) say(when {
+                    names.isEmpty() -> "没有可更新的节点订阅"
+                    fail == 0 -> "已更新 ${names.size} 个节点订阅"
+                    else -> "$fail 个节点订阅更新失败"
+                })
+            } finally { updatingAll = false; updatingProvider = null }
+        }
+    }
+
+    /** 内核重启后等控制器能响应（最多约 15 秒） */
+    private suspend fun waitCore() {
+        repeat(15) {
+            try { Api.providers(); return } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+            delay(1000)
         }
     }
 
@@ -866,7 +921,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val r = Root.subCmd(*args)
         val ok = r.optString("status") == "ok"
         if (!quiet || !ok) say(r.str("message")?.ifBlank { null } ?: if (ok) "完成" else "失败")
-        if (ok && (args.first() == "use" || args.first() == "update")) { refreshStatus(true); loadSubs() }
+        if (ok && (args.first() == "use" || args.first() == "update")) {
+            refreshStatus(true); loadSubs()
+            // 托管配置只替换 config.yaml 并重启内核，providers/*.yaml 仍是旧缓存：跟着把节点订阅也拉一遍
+            viewModelScope.launch { waitCore(); updateAllProviders(true) }
+        }
         return r
     }
 
