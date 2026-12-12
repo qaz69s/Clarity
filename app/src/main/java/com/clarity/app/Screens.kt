@@ -120,8 +120,11 @@ fun HomeScreen(vm: AppVm, openLog: () -> Unit, openProxies: () -> Unit) {
             StatTile(Glyph.Cpu, "内存", if (running && memB != null) splitNum(fmtBytes(memB).replace(Regex("\\.\\d+ MB"), " MB")) else "—" to "", Modifier.weight(1f))
         }
 
-        val ver = if (st.version.isNotEmpty() && st.version != "not installed") "Concord " + st.version.replace(Regex("^v?"), "v") else "内核未安装"
-        Text(if (running) "$ver · PID ${st.pid}" else ver, Modifier.fillMaxWidth().padding(top = 2.dp), color = Gray, fontSize = Type.Small, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        // 版本默认只显示 vX.Y.Z（去掉 -日期-提交 后缀），点按切换完整版本
+        var fullVer by remember { mutableStateOf(false) }
+        val v0 = st.version.replace(Regex("^v?"), "v")
+        val ver = if (st.version.isNotEmpty() && st.version != "not installed") "Concord " + (if (fullVer) v0 else v0.replace(Regex("-\\d{8}-.*$"), "")) else "内核未安装"
+        Text(if (running) "$ver · PID ${st.pid}" else ver, Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { fullVer = !fullVer }, color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -139,18 +142,18 @@ private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
             if (k.value > 0f) drawCircle(
                 androidx.compose.ui.graphics.Brush.radialGradient(
                     listOf(Orange.copy(alpha = 0.22f * k.value), Color.Transparent),
-                    center = Offset(size.width / 2f, 110.dp.toPx()), radius = size.width * 0.62f,
+                    center = Offset(size.width / 2f, 84.dp.toPx()), radius = size.width * 0.62f,
                 ),
-                radius = size.width * 0.62f, center = Offset(size.width / 2f, 110.dp.toPx()),
+                radius = size.width * 0.62f, center = Offset(size.width / 2f, 84.dp.toPx()),
             )
         },
         padding = 0.dp,
     ) {
-        Column(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // 开关 + 运行环
-            Box(Modifier.size(156.dp).then(if (active && Motion.on) Modifier.runRing() else Modifier.staticRing(k.value)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(136.dp).then(if (active && Motion.on) Modifier.runRing() else Modifier.staticRing(k.value)), contentAlignment = Alignment.Center) {
                 Box(
-                    Modifier.size(108.dp)
+                    Modifier.size(96.dp)
                         .pressScale(btnSrc, 0.94f)
                         .drawBehind {
                             if (k.value > 0f) drawCircle(Orange.copy(alpha = 0.35f * k.value), radius = size.minDimension / 2f + 10.dp.toPx() * k.value)
@@ -162,16 +165,16 @@ private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     if (busy != null) CircularProgressIndicator(Modifier.size(28.dp), color = if (running) Color.White else Orange, strokeWidth = 2.5.dp)
-                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(40.dp), tint = androidx.compose.ui.graphics.lerp(Gray, Color.White, k.value))
+                    else Icon(Glyph.Power, "启动或停止代理", Modifier.size(36.dp), tint = androidx.compose.ui.graphics.lerp(Gray, Color.White, k.value))
                 }
             }
-            SpacerH(12.dp)
+            SpacerH(8.dp)
             Text(
                 hms(if (running) upSec else 0),
-                color = androidx.compose.ui.graphics.lerp(Gray, Ink, k.value), fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                color = androidx.compose.ui.graphics.lerp(Gray, Ink, k.value), fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 1,
                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum", letterSpacing = 1.sp),
             )
-            SpacerH(8.dp)
+            SpacerH(6.dp)
             // 当前出口胶囊：点按去节点页
             val ex = vm.exit
             Row(
@@ -199,9 +202,9 @@ private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
             Box(Modifier.fillMaxWidth().animateContentSize(Motion.tween(Motion.BASE)), contentAlignment = Alignment.Center) {
                 if (running && ex != null && ex.badge != "直") IpQualityRow(vm)
             }
-            SpacerH(14.dp)
-            Box(Modifier.padding(horizontal = 16.dp)) { Divider() }
             SpacerH(12.dp)
+            Box(Modifier.padding(horizontal = 16.dp)) { Divider() }
+            SpacerH(10.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val dn = if (running) vm.speedDn else null
                 val up = if (running) vm.speedUp else null
@@ -219,7 +222,7 @@ private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
 private fun IpQualityRow(vm: AppVm) {
     val q = vm.ipq
     Column(
-        Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.padding(top = 6.dp).clip(RoundedCornerShape(10.dp))
             .clickable(enabled = !vm.ipqLoading) { vm.loadIpQuality(force = true) }
             .padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
