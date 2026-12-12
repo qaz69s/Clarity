@@ -984,15 +984,13 @@ object GroupIcons {
 
     /** SVG → 位图（AndroidSVG）：按 viewBox 等比渲染，长边 [px] 像素 */
     private fun svgBitmap(b: ByteArray, px: Int = 128): ImageBitmap? {
-        // AndroidSVG 的 <mask> 渲染有问题（circle-flags 只画出一角），去掉 mask，圆形裁切交给 Compose
-        val src = String(b, Charsets.UTF_8)
-            .replace(Regex("<mask\\b[\\s\\S]*?</mask>"), "")
-            .replace(Regex("\\smask=\"url\\([^)]*\\)\""), "")
-        val svg = SVG.getFromString(src)
+        val svg = SVG.getFromString(String(b, Charsets.UTF_8))
         val vb = svg.documentViewBox
         val w0 = vb?.width()?.takeIf { it > 0f } ?: svg.documentWidth.takeIf { it > 0f } ?: px.toFloat()
         val h0 = vb?.height()?.takeIf { it > 0f } ?: svg.documentHeight.takeIf { it > 0f } ?: px.toFloat()
         if (vb == null) svg.setDocumentViewBox(0f, 0f, w0, h0)
+        // 根 <svg> 自带 width/height（如 512）时会按原尺寸绘制，只露出左上角；改成 100% 让它缩放填满视口
+        svg.setDocumentWidth("100%"); svg.setDocumentHeight("100%")
         val k = px / maxOf(w0, h0)
         val w = maxOf(1, Math.round(w0 * k)); val h = maxOf(1, Math.round(h0 * k))
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
