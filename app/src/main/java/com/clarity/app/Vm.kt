@@ -242,11 +242,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         exitLoading = true
         viewModelScope.launch {
             try {
-                val (cfg, px, pv) = listOf(
-                    async { Api.configs() },
-                    async { Api.proxies() },
-                    async { try { Api.providers() } catch (_: Exception) { JSONObject() } },
-                ).awaitAll()
+                // 必须包在 coroutineScope 里：async 子任务失败（控制器连不上）时异常交给这里的 catch，
+                // 否则会直接取消 viewModelScope.launch 并让 App 闪退
+                val (cfg, px, pv) = kotlinx.coroutines.coroutineScope {
+                    listOf(
+                        async { Api.configs() },
+                        async { Api.proxies() },
+                        async { try { Api.providers() } catch (_: Exception) { JSONObject() } },
+                    ).awaitAll()
+                }
                 applyExit(cfg, px, pv)
                 exitError = null
             } catch (e: Exception) {
