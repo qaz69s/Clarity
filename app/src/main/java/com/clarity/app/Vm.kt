@@ -64,6 +64,38 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var exit by mutableStateOf<ExitInfo?>(null)
     var exitError by mutableStateOf<String?>(null)
 
+    /** 出口 IP 质量：类型（住宅/机房…）、原生/广播、等级、组织 */
+    var ipq by mutableStateOf<IpQuality?>(null)
+    var ipqLoading by mutableStateOf(false)
+    var ipqFailed by mutableStateOf(false)
+    private var ipqNode: String? = null
+    private var ipqAt = 0L
+    private var ipqJob: kotlinx.coroutines.Job? = null
+
+    /** 查询当前出口 IP 的质量。[force] 跳过缓存（点按重新查询） */
+    fun loadIpQuality(force: Boolean = false, wait: Long = 0) {
+        if (!running) return
+        if (exit?.badge == "直") { ipq = null; ipqFailed = false; return }
+        ipqJob?.cancel()
+        ipqJob = viewModelScope.launch {
+            if (wait > 0) delay(wait)
+            ipqLoading = true
+            try {
+                val cfg = try { Api.configs() } catch (_: Exception) { Api.cached("configs") ?: JSONObject() }
+                val ex = IpQualityLookup.exitIp(IpQualityLookup.proxyOf(cfg))
+                ipqAt = System.currentTimeMillis()
+                if (ex == null) { ipqFailed = ipq == null; return@launch }
+                val q = IpQualityLookup.lookup(ex, force)
+                if (q != null) { ipq = q; ipqFailed = false } else ipqFailed = ipq == null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                ipqFailed = ipq == null
+            } finally {
+                ipqLoading = false
+            }
+        }
+    }
+
     suspend fun refreshStatus(fresh: Boolean = false) {
         try {
             val s = Root.status(fresh)
@@ -80,6 +112,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (!s.running) {
             trafficTotal = null; connCount = null; memBytes = null; last = null
             exit = null
+            ipqJob?.cancel(); ipq = null; ipqNode = null; ipqFailed = false; ipqLoading = false
         }
         if (s.running && !wasRunning) {
             showCachedExit()
@@ -95,6 +128,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { refreshStatus() }
         }
         if (tickN % 20 == 19) loadExit()
+        // 同一节点的出口 IP 也可能变（负载均衡、动态 IP）：10 分钟复查一次
+        if (running && !ipqLoading && ipqAt > 0 && System.currentTimeMillis() - ipqAt > 10 * 60_000L) loadIpQuality()
         tickN++
         traffic()
     }
@@ -262,6 +297,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val delay = if (type == "Direct") -1 else dl?.ms
         val badge = regionOf(name, type)
         exit = ExitInfo(name, badge, if (badge == "直") "直" else countryOf(name), (if (path.isNotEmpty()) path.joinToString(" › ") + " · " else "") + ptype(type), delay)
+        if (name != ipqNode) {
+            val first = ipqNode == null
+            ipqNode = name
+            if (first && ipq == null) IpQualityLookup.last()?.let { ipq = it }
+            if (!first) { ipq = null; ipqFailed = false }
+            // 刚切换节点时旧连接还在断开，稍等再查
+            loadIpQuality(wait = if (first) 0 else 1200)
+        }
     }
 
     // ======================= 节点 =======================

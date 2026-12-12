@@ -1,6 +1,7 @@
 package com.clarity.app
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -194,7 +195,11 @@ private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
                 SpacerW(2.dp)
                 Icon(Glyph.Chevron, null, Modifier.size(14.dp), tint = Gray)
             }
-            SpacerH(16.dp)
+            // 出口 IP 质量：住宅/机房 · 原生/广播 · 质量；下一行组织 · ASN。点按重新查询
+            Box(Modifier.fillMaxWidth().animateContentSize(Motion.tween(Motion.BASE)), contentAlignment = Alignment.Center) {
+                if (running && ex != null && ex.badge != "直") IpQualityRow(vm)
+            }
+            SpacerH(14.dp)
             Box(Modifier.padding(horizontal = 16.dp)) { Divider() }
             SpacerH(12.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -207,6 +212,55 @@ private fun HeroCard(vm: AppVm, upSec: Long, openProxies: () -> Unit) {
                 HeroStat(Glyph.Database, "本次流量", if (running) vm.trafficTotal?.let { splitNum(it) } ?: ("—" to "") else ("—" to ""), Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun IpQualityRow(vm: AppVm) {
+    val q = vm.ipq
+    Column(
+        Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !vm.ipqLoading) { vm.loadIpQuality(force = true) }
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (q == null) {
+            Text(
+                if (vm.ipqFailed && !vm.ipqLoading) "IP 类型查询失败 · 点按重试" else "正在查询 IP 类型…",
+                Modifier.pulseAlpha(vm.ipqLoading, 0.45f, 1000),
+                color = Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
+            return@Column
+        }
+        Row(Modifier.freshOnChange(q.ip), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val good = q.type != IpType.Hosting
+            QChip(q.type.label, if (good) Green else Amber, if (good) GreenSoft else AmberSoft)
+            q.native?.let { n -> if (n) QChip("原生", NativeBlue, NativeBlueSoft) else QChip("广播", Muted, Beige) }
+            val (fg, bg) = when (q.level) {
+                IpLevel.Good -> Green to GreenSoft
+                IpLevel.Normal -> Amber to AmberSoft
+                IpLevel.Risky -> Red to RedSoft
+            }
+            QChip("质量 " + q.level.label, fg, bg)
+        }
+        val org = listOfNotNull(q.org, q.asn?.let { "AS$it" }).joinToString(" · ")
+        if (org.isNotEmpty()) {
+            SpacerH(4.dp)
+            Text(
+                org, Modifier.widthIn(max = 260.dp).pulseAlpha(vm.ipqLoading, 0.45f, 1000),
+                color = Gray, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private val NativeBlue: Color get() = Color(if (ThemeState.dark) 0xFF7FB2FF else 0xFF2F6BE0)
+private val NativeBlueSoft: Color get() = Color(if (ThemeState.dark) 0xFF1E2C44 else 0xFFE3ECFC)
+
+@Composable
+private fun QChip(text: String, fg: Color, bg: Color) {
+    Box(Modifier.height(22.dp).clip(RoundedCornerShape(11.dp)).background(bg).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
