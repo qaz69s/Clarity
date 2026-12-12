@@ -330,6 +330,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var lastTest by mutableStateOf(Prefs.get("px.lastTest")?.toLongOrNull() ?: 0L)
     /** 每个组冻结的节点顺序：延迟变化不会让屏幕上的列表重排 */
     private val frozen = HashMap<String, List<String>>()
+    private val frozenSrc = HashMap<String, Set<String>>()   // 冻结时组的成员集合
 
     fun showCachedProxies() {
         if (pxLoaded) return
@@ -401,7 +402,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun members(g: String, q: String): List<String> {
         val grp = P[g] ?: return emptyList()
         // 只有成员集合没变时才复用冻结的顺序；改名 / 重新拉取订阅后成员变了就重算
-        frozen[g]?.let { fz -> if (q.isEmpty() && fz.size == grp.all.size && fz.toSet() == grp.all.toSet()) return fz }
+        frozen[g]?.let { fz -> if (q.isEmpty() && frozenSrc[g] == grp.all.toSet()) return fz }
         var list = grp.all
         if (q.isNotEmpty()) list = list.filter { it.lowercase().contains(q) }
         if (hideTimeout) list = list.filter { val x = delayOf(it, 0, grp.testUrl); x == null || x != 0 }
@@ -413,7 +414,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             "name" -> { val col = java.text.Collator.getInstance(java.util.Locale.CHINESE); list.sortedWith { a, b -> col.compare(a, b) } }
             else -> list
         }
-        if (q.isEmpty()) frozen[g] = list
+        if (q.isEmpty()) { frozen[g] = list; frozenSrc[g] = grp.all.toSet() }
         return list
     }
 
