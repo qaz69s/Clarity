@@ -984,7 +984,11 @@ object GroupIcons {
 
     /** SVG → 位图（AndroidSVG）：按 viewBox 等比渲染，长边 [px] 像素 */
     private fun svgBitmap(b: ByteArray, px: Int = 128): ImageBitmap? {
-        val svg = SVG.getFromString(String(b, Charsets.UTF_8))
+        // AndroidSVG 的 <mask> 渲染有问题（circle-flags 只画出一角），去掉 mask，圆形裁切交给 Compose
+        val src = String(b, Charsets.UTF_8)
+            .replace(Regex("<mask\\b[\\s\\S]*?</mask>"), "")
+            .replace(Regex("\\smask=\"url\\([^)]*\\)\""), "")
+        val svg = SVG.getFromString(src)
         val vb = svg.documentViewBox
         val w0 = vb?.width()?.takeIf { it > 0f } ?: svg.documentWidth.takeIf { it > 0f } ?: px.toFloat()
         val h0 = vb?.height()?.takeIf { it > 0f } ?: svg.documentHeight.takeIf { it > 0f } ?: px.toFloat()
