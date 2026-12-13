@@ -85,6 +85,8 @@ data class MitmState(
         val b = StringBuilder("mitm:\n")
         b.append("  enable: ").append(enabled).append('\n')
         b.append("  auto-quic-block: ").append(quic).append('\n')
+        // 与 FlClash 一致：HTTP/2、跳过上游证书验证、本机未信任时也解密
+        b.append("  h2: true\n  skip-server-cert-verify: true\n  decrypt-untrusted: true\n")
         fun list(key: String, v: List<String>) {
             if (v.isEmpty()) return
             b.append("  ").append(key).append(":\n")
