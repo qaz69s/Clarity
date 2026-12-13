@@ -632,7 +632,7 @@ object MitmHits {
             val host = listOf(it.groupValues[2], it.groupValues[1]).map { h -> h.substringBeforeLast(':') }.firstOrNull { h -> h.any { c -> c.isLetter() } }
             return MitmHit("失败", 2, (host ?: it.groupValues[2]) + " 握手失败", host)
         }
-        if (line.contains("[WARNING]") || line.contains("[ERROR]")) return MitmHit("警告", 2, l.take(160))
+        if (line.contains("[WARNING]") || line.contains("[ERROR]")) return MitmHit("警告", 2, l.take(600))
         return null
     }
 }
