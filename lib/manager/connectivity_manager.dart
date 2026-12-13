@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/plugins/root_ssid.dart';
 import 'package:fl_clash/plugins/wifi_ssid.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -46,6 +47,11 @@ class _ConnectivityManagerState extends ConsumerState<ConnectivityManager> {
         widget.connectivityStream ??
         (system.isAndroid ? app!.networkChanges : networkChanges());
     subscription = stream.listen(_handleResults);
+    if (system.isAndroid && widget.connectivityStream == null) {
+      ref.listenManual(excludeSSIDsProvider, (_, next) {
+        unawaited(_syncRoot(next));
+      }, fireImmediately: true);
+    }
     ref.listenManual(excludeSSIDsProvider.select((state) => state.isNotEmpty), (
       previous,
       next,
@@ -66,6 +72,17 @@ class _ConnectivityManagerState extends ConsumerState<ConnectivityManager> {
     );
   }
 
+  Future<void> _syncRoot(List<String> ssids) async {
+    final active = await rootSsidManager.sync(ssids);
+    commonPrint.log(
+      'root wi-fi watcher ${active ? 'armed' : 'off'}',
+      logLevel: LogLevel.info,
+    );
+    if (mounted) {
+      unawaited(_updateSsid());
+    }
+  }
+
   void _handleResults(NetworkState state) {
     _onWifi = state.wifi;
     unawaited(_updateSsid());
@@ -77,7 +94,10 @@ class _ConnectivityManagerState extends ConsumerState<ConnectivityManager> {
     // The SSID costs a blocking platform call and a location permission on
     // Android, macOS and Windows, and nothing reads it until a network is
     // excluded.
+    // The root watcher owns on-demand while armed: it reads the SSID itself and keeps
+    // working with the app killed, so the app must not stop or start the run too.
     if (!_onWifi ||
+        rootSsidManager.active ||
         ref.read(safeModeProvider) ||
         ref.read(excludeSSIDsProvider).isEmpty) {
       _publishSsid(requestId, null);

@@ -113,6 +113,18 @@
                 android:value="true" />
         </service>
 
+        <!-- Woken by the root Wi-Fi watcher; only root (uid 0) can reach it past the permission. -->
+        <receiver
+            android:name=".RootSsidReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="${applicationId}.permission.RECEIVE_BROADCASTS">
+            <intent-filter>
+                <action android:name="com.follow.clash.action.ROOT_SSID_START" />
+                <action android:name="com.follow.clash.action.ROOT_SSID_STOP" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".ServiceBroadcastReceiver"
             android:enabled="true"
