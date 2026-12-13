@@ -1,6 +1,7 @@
 package com.clarity.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -270,11 +271,12 @@ private fun HitRow(m: MitmModel, h: MitmHit) {
         2 -> RedSoft to Red
         else -> if (h.kind == "改头" || h.kind == "改写") AmberSoft to Amber else OrangeSoft to Orange
     }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    var open by remember(h) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically) {
         Text(h.kind, Modifier.width(52.dp).clip(RoundedCornerShape(8.dp)).background(bg).padding(vertical = 3.dp),
             color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         SpacerW(10.dp)
-        Text(h.text, Modifier.weight(1f), color = Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+        Text(h.text, Modifier.weight(1f), color = Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
         val host = h.host
         val excluded = host != null && m.st?.excludes?.contains(host) == true
         if (host != null) {
