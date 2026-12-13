@@ -8,6 +8,9 @@ DIR="$(cd "$(dirname "$0")/scripts" 2>/dev/null && pwd)"
 
 logi "service: boot entry"
 
+# MITM page: trust its CA again once the system is up (no-op unless trusted; background, bounded)
+[ -f "$DATA_DIR/mitm/trust.on" ] && ( sh "$DIR/mitm.sh" boot >/dev/null 2>&1 & )
+
 # --- anti-brick: detect previous incomplete boot -----------------------------
 # boot.mark exists means last boot set it but never cleared it => incomplete.
 FAILS_FILE="$RUN_DIR/boot.fails"
