@@ -1427,6 +1427,8 @@
   "trustSubscription": "Доверять этой подписке",
   "trustSubscriptionDesc": "У доверенной подписки сохраняются входящие подключения, которые могут быть открыты в локальной сети без аутентификации. Доверяйте только своей конфигурации или надёжному источнику.",
   "ignoredInbounds": "{count, plural, one{Пропущено {count} входящее подключение из этой подписки. Её можно сделать доверенной в настройках подписки.} few{Пропущено {count} входящих подключения из этой подписки. Её можно сделать доверенной в настройках подписки.} other{Пропущено {count} входящих подключений из этой подписки. Её можно сделать доверенной в настройках подписки.}}",
-  "rootMode": "Root mode",
-  "rootModeDesc": "Root mode routes traffic into the TUN with root instead of the system VPN: no VPN key icon, no VPN slot taken, and other VPN apps keep working. MITM and per-app access control still apply; the system proxy and allow-bypass options do not."
+  "takeoverMode": "Takeover mode",
+  "takeoverModeVpn": "System VPN",
+  "takeoverModeRoot": "Root",
+  "takeoverModeOff": "Off"
 }

@@ -77,15 +77,36 @@ class VPNItem extends ConsumerWidget {
   }
 }
 
-class RootModeItem extends ConsumerWidget {
-  const RootModeItem({super.key});
+enum _TakeoverMode { vpn, root, off }
+
+_TakeoverMode _takeoverOf(VpnProps state) => !state.enable
+    ? _TakeoverMode.off
+    : state.root
+    ? _TakeoverMode.root
+    : _TakeoverMode.vpn;
+
+class TakeoverModeItem extends ConsumerWidget {
+  const TakeoverModeItem({super.key});
 
   @override
   Widget build(BuildContext context, ref) {
-    return _vpnToggle(
-      title: (l) => l.rootMode,
-      select: (state) => state.root,
-      update: (state, value) => state.copyWith(root: value),
+    final appLocalizations = context.appLocalizations;
+    return ConfigOptionsItem<_TakeoverMode>(
+      title: (l) => l.takeoverMode,
+      options: _TakeoverMode.values,
+      textBuilder: (mode) => switch (mode) {
+        _TakeoverMode.vpn => appLocalizations.takeoverModeVpn,
+        _TakeoverMode.root => appLocalizations.takeoverModeRoot,
+        _TakeoverMode.off => appLocalizations.takeoverModeOff,
+      },
+      selector: vpnSettingProvider.select(_takeoverOf),
+      onChanged: _vpnWriter(
+        (state, mode) => switch (mode) {
+          _TakeoverMode.vpn => state.copyWith(enable: true, root: false),
+          _TakeoverMode.root => state.copyWith(enable: true, root: true),
+          _TakeoverMode.off => state.copyWith(enable: false),
+        },
+      ),
     );
   }
 }
@@ -507,26 +528,28 @@ class VpnSections extends ConsumerWidget {
     final authenticationEnable = ref.watch(
       networkSettingProvider.select((state) => state.authentication.enable),
     );
+    final mode = ref.watch(vpnSettingProvider.select(_takeoverOf));
+    final isRoot = mode == _TakeoverMode.root;
     return Column(
       children: [
-        generateSection(items: const [VPNItem()]),
-        generateSection(
-          title: 'VPN',
-          items: const [
-            RootModeItem(),
-            VpnSystemProxyItem(),
-            BypassDomainItem(),
-            AllowBypassItem(),
-            Ipv6Item(),
-            DNSHijackingItem(),
-          ],
-          footer: [
-            if (authenticationEnable)
-              appLocalizations.authenticationSystemProxyDesc,
-            appLocalizations.bypassDomainDesc,
-            appLocalizations.rootModeDesc,
-          ].join('\n'),
-        ),
+        generateSection(items: const [TakeoverModeItem()]),
+        if (mode != _TakeoverMode.off)
+          generateSection(
+            title: isRoot ? appLocalizations.takeoverModeRoot : 'VPN',
+            items: [
+              // Root mode builds no system VPN, so these have nothing to act on.
+              if (!isRoot) ...const [
+                VpnSystemProxyItem(),
+                BypassDomainItem(),
+                AllowBypassItem(),
+              ],
+              const Ipv6Item(),
+              const DNSHijackingItem(),
+            ],
+            footer: !isRoot && authenticationEnable
+                ? appLocalizations.authenticationSystemProxyDesc
+                : null,
+          ),
       ],
     );
   }

@@ -1427,6 +1427,8 @@
   "trustSubscription": "Confiar en esta suscripción",
   "trustSubscriptionDesc": "Una suscripción de confianza conserva sus entradas, que pueden quedar abiertas a la red local sin autenticación. Confía solo en tu propia configuración o en una fuente fiable.",
   "ignoredInbounds": "{count, plural, =1{Se ignoró 1 entrada de esta suscripción. Puedes confiar en ella en sus ajustes.} other{Se ignoraron {count} entradas de esta suscripción. Puedes confiar en ella en sus ajustes.}}",
-  "rootMode": "Root mode",
-  "rootModeDesc": "Root mode routes traffic into the TUN with root instead of the system VPN: no VPN key icon, no VPN slot taken, and other VPN apps keep working. MITM and per-app access control still apply; the system proxy and allow-bypass options do not."
+  "takeoverMode": "Takeover mode",
+  "takeoverModeVpn": "System VPN",
+  "takeoverModeRoot": "Root",
+  "takeoverModeOff": "Off"
 }

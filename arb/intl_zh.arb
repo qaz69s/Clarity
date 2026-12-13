@@ -1427,6 +1427,8 @@
   "trustSubscription": "信任此订阅",
   "trustSubscriptionDesc": "信任后保留订阅里的入站，它们可能对局域网开放且没有认证。仅建议信任自己的配置或可信的订阅。",
   "ignoredInbounds": "{count, plural, other{已忽略此订阅的 {count} 个入站，可在订阅设置中信任}}",
-  "rootMode": "Root 模式",
-  "rootModeDesc": "Root 模式用 root 建虚拟网卡接管流量，不经过系统 VPN：没有钥匙图标，不占 VPN 位置，其他 VPN 应用照常可用。MITM 和访问控制照常生效，系统代理和允许应用绕过在此模式下无效。"
+  "takeoverMode": "接管方式",
+  "takeoverModeVpn": "系统 VPN",
+  "takeoverModeRoot": "Root",
+  "takeoverModeOff": "关闭"
 }
