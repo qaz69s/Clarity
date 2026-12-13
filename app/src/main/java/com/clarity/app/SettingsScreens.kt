@@ -82,6 +82,8 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
             }, valueColor = if (vm.hostedMissing) Orange else null) { open(Sub.Subs) }
             InsetDivider()
             NavRow("编辑配置", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
+            InsetDivider()
+            NavRow("MITM", "HTTPS 解密、重写与脚本", icon = Glyph.ShieldCheck) { open(Sub.Mitm) }
         }
 
         // ---- 代理方式 ----

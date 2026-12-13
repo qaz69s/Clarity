@@ -35,6 +35,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun say(s: String) { toast = s }
     private fun err(e: Throwable) = e.message ?: e.toString()
 
+    /** MITM 页 */
+    val mitm by lazy { MitmModel(viewModelScope, { say(it) }) { refreshStatus(true) } }
+
     // ======================= 状态 / 概览 =======================
 
     var status by mutableStateOf(Root.statusCache ?: CoreStatus(at = 0))
