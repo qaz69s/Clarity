@@ -84,8 +84,8 @@ validate() {
 # or the DNS override changes. A mode switch only rewrites tun.enable / ports,
 # so it no longer costs a full `concord -t` (which loads geodata, seconds).
 _vkey() {
-  printf '%s-%s-%s-%s' "$(md5sum "$(cfg_path)" 2>/dev/null | cut -d' ' -f1)" "$(stat -c %Y "$(bin_path)" 2>/dev/null)" \
-    "$(get CONFIG_OVERRIDE on)" "$(get DNS_MODE config)"
+  printf '%s-%s-%s-%s-%s' "$(md5sum "$(cfg_path)" 2>/dev/null | cut -d' ' -f1)" "$(stat -c %Y "$(bin_path)" 2>/dev/null)" \
+    "$(get CONFIG_OVERRIDE on)" "$(get DNS_MODE config)" "$(md5sum "$DATA_DIR/mitm/section.yaml" 2>/dev/null | cut -c1-8)"
 }
 # status only: read the last result, never run concord -t -> true|false|null
 validate_peek() {
