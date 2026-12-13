@@ -7,6 +7,7 @@
 6. 订阅管理：设置页一行「订阅管理」进入二级页，可存多个订阅、切换使用哪个、改名、改链接、单独设自动更新、删除；旧的单个托管配置自动迁移为第一个订阅。
 7. 数据目录改为 /data/adb/Clarity：刷入时自动把 /data/adb/mihomo-tun 整个搬过来（settings.ini、config.yaml 里的旧路径一并改掉），重启后清掉旧目录。
 8. 模块 id 改为 Clarity（/data/adb/modules/Clarity）：刷入后旧的 mihomo-tun 模块在重启时自动移除，数据自动迁移；模块日志改名 logs/module.log。
+9. MITM：设置页「MITM」二级页。App 内生成根证书（ECDSA P-256），一键加入系统证书目录（含 Android 14 的 conscrypt APEX，开机后自动重做）；主机名 / 排除、模块（Surge / Loon / QX / Stash，脚本自动下载并转成内核能跑的内联脚本）、自定义规则、命中记录。生成的 mitm: 段放在 mitm/section.yaml，由 override.sh 合并进运行配置，不改 config.yaml（scripts/mitm.sh）。 开启时运行配置自动切 fake-ip DNS、dns.ipv6 false、监听 0.0.0.0:P 改 [::]:P、关 sniffer override-destination（不改 config.yaml）。
 4. 刷入新模块时，settings.ini 里旧的 CORE_REPO=qaz69s/concord 自动改成 qaz69s/Clarity；删掉不再需要的 extras/build-concord-android.yaml。旧版 App 仍从 qaz69s/concord 查更新，需手动装一次新 App。
 
 # v2.1.4-concord TUN / 混合模式节点超时

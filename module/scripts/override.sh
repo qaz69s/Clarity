@@ -20,6 +20,9 @@
 #   routing-mark      added only when ROUTING_MARK is set explicitly (empty by default):
 #                     on Android an SO_MARK replaces netd's netId mark, so the core's
 #                     own connections lose their route. Loop prevention uses the core gid.
+#   mitm:             replaced by the MITM page's section (mitm/section.yaml) when it exists;
+#                     while it is enabled: sniffer override-destination false, dns fake-ip,
+#                     dns.ipv6 false, listen 0.0.0.0:P -> [::]:P
 # Existing values in your file win, except tun.enable / tun.auto-route / enhanced-mode / allow-lan.
 # Usage: override.sh build [--json] | diff | path
 
@@ -37,6 +40,7 @@ build() {
   [ -f "$SRC" ] || { loge "override: config not found at $SRC"; return 1; }
   if [ "$(get CONFIG_OVERRIDE on)" != "on" ]; then
     cp -f "$SRC" "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
+    inject_mitm
     return 0
   fi
   _mode=$(proxy_mode)
@@ -130,7 +134,54 @@ build() {
   ' "$SRC" "$SRC" > "$OUT.tmp" 2> "$RUN_DIR/override.warn" || { rm -f "$OUT.tmp"; return 1; }
   [ -s "$RUN_DIR/override.warn" ] && logw "override: $(cat "$RUN_DIR/override.warn")"
   mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
+  inject_mitm
   return 0
+}
+
+# MITM page: replace any top-level `mitm:` block with the section the app generated
+inject_mitm() {
+  _sec="$DATA_DIR/mitm/section.yaml"
+  [ -s "$_sec" ] || return 0
+  if awk '/^[A-Za-z0-9_-]+:/ { skip = ($0 ~ /^mitm:/) } !skip' "$OUT" > "$OUT.m"; then
+    printf '\n# --- added by Clarity (MITM page) ---\n' >> "$OUT.m"
+    cat "$_sec" >> "$OUT.m"
+    mv -f "$OUT.m" "$OUT"; chmod 600 "$OUT" 2>/dev/null
+  else rm -f "$OUT.m"; fi
+  # 开着解密时：
+  #  - sniffer override-destination 关掉（否则解密后的转发丢域名，dial <nil>:80 "no IP found for"）
+  #  - DNS 切 fake-ip：每个连接都带域名，不会拿到被污染/IPv6 的真实地址（FlClash 同做法）
+  #  - dns.ipv6 false：节点只有 IPv4 时不给 App 返回 IPv6
+  #  - listen 0.0.0.0:P -> [::]:P：IPv6 的 DNS 也劫持进核心，fake-ip 才对所有 App 生效
+  if grep -q '^  enable: true' "$_sec"; then
+    sed -i -E 's/^([[:space:]]*override-destination:[[:space:]]*)true/\1false/' "$OUT"
+    mitm_dns
+  fi
+}
+
+mitm_dns() {
+  awk '
+    function fin() {
+      if (!indns || done) return
+      if (!hm) print "  enhanced-mode: fake-ip"
+      if (!hr) print "  fake-ip-range: 198.18.0.1/16"
+      if (!h6) print "  ipv6: false"
+      done = 1
+    }
+    /^[A-Za-z0-9_-]+:/ {
+      fin()
+      indns = ($0 ~ /^dns:[[:space:]]*(#.*)?$/)
+      print; next
+    }
+    indns && /^  enhanced-mode:/ { print "  enhanced-mode: fake-ip"; hm = 1; next }
+    indns && /^  fake-ip-range:/ { hr = 1 }
+    indns && /^  ipv6:/          { print "  ipv6: false"; h6 = 1; next }
+    indns && /^  listen:/ {
+      v = $0; sub(/^  listen:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v); gsub(/["\047]/, "", v)
+      if (v ~ /^0\.0\.0\.0:[0-9]+$/) { sub(/^0\.0\.0\.0/, "", v); print "  listen: \"[::]" v "\""; next }
+    }
+    { print }
+    END { fin() }
+  ' "$OUT" > "$OUT.d" && mv -f "$OUT.d" "$OUT" && chmod 600 "$OUT" 2>/dev/null
 }
 
 case "$1" in
