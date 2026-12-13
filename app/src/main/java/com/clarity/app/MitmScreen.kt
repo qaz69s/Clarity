@@ -253,7 +253,12 @@ private fun HitsSheet(m: MitmModel, onDismiss: () -> Unit) {
     val list = all?.filter { f == 0 || it.cat == f - 1 }
     Sheet("命中记录", if (m.hitsLive) "内核日志级别不是 info，这里是 App 在后台实时收到的记录，最新的在最上面" else "内核日志里最近的 MITM 记录，最新的在最上面", onDismiss = onDismiss) {
         Segmented(HIT_FILTERS, f) { f = it }
-        SpacerH(12.dp)
+        SpacerH(10.dp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (all.isNullOrEmpty()) "" else "共 ${all.sumOf { it.n }} 条，重复的已合并", Modifier.weight(1f), color = Gray, fontSize = 12.sp)
+            Pill("清除", enabled = !all.isNullOrEmpty()) { m.clearHits() }
+        }
+        SpacerH(10.dp)
         when {
             list == null -> EmptyCard("正在读取…")
             list.isEmpty() -> EmptyCard(if (all.isNullOrEmpty()) "还没有记录。打开 HTTPS 解密后，用对应 App 访问一下" else "没有这类记录")
@@ -277,6 +282,10 @@ private fun HitRow(m: MitmModel, h: MitmHit) {
             color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         SpacerW(10.dp)
         Text(h.text, Modifier.weight(1f), color = Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+        if (h.n > 1) {
+            SpacerW(6.dp)
+            Text("×${h.n}", color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
         val host = h.host
         val excluded = host != null && m.st?.excludes?.contains(host) == true
         if (host != null) {

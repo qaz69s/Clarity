@@ -127,7 +127,7 @@ data class MitmCaInfo(
 )
 
 /** 命中记录里的一行（来自内核日志的 [MITM] 行） */
-data class MitmHit(val kind: String, val cat: Int, val text: String, val host: String? = null)
+data class MitmHit(val kind: String, val cat: Int, val text: String, val host: String? = null, val n: Int = 1)
 
 // ======================= 根证书 =======================
 
@@ -600,18 +600,47 @@ class MitmModel(
     suspend fun loadHits() {
         MitmLive.ensure()
         try {
-            val file = shRun("$sh hits 300", 15_000).out.lines().filter { it.contains("[MITM]") }
+            val log = "${Root.DATA}/logs/module.log"
+            val mark = MitmLive.fileMark
+            val out = shRun("f=$log; s=\$(stat -c %s \$f 2>/dev/null || echo 0); echo \"#SIZE \$s\"; m=$mark; [ \"\$s\" -lt \"\$m\" ] && m=0; [ -f \$f ] && tail -c +\$((m + 1)) \$f | grep -a '\\[MITM\\]' | tail -n 300", 15_000).out.lines()
+            val size = out.firstOrNull { it.startsWith("#SIZE ") }?.removePrefix("#SIZE ")?.trim()?.toLongOrNull() ?: 0L
+            if (size < mark) MitmLive.fileMark = 0L          // 日志轮转过，标记作废
+            val file = out.filter { it.contains("[MITM]") }
             val fileInfo = file.any { it.contains("[INFO]") }
             val lines = if (fileInfo) file else file + MitmLive.lines()
             hitsLive = !fileInfo
-            hits = lines.mapNotNull { MitmHits.parse(it) }.asReversed()
+            hits = MitmHits.merge(lines.mapNotNull { MitmHits.parse(it) }.asReversed())
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+    }
+
+    /** 清除：只记下此刻日志文件的大小，之后只看新增的行；不动日志本身 */
+    fun clearHits() {
+        hits = emptyList()
+        MitmLive.clear()
+        scope.launch {
+            try {
+                val s = shRun("stat -c %s ${Root.DATA}/logs/module.log 2>/dev/null || echo 0").out.trim().lines().lastOrNull()?.trim()?.toLongOrNull() ?: 0L
+                MitmLive.fileMark = s
+                hits = emptyList()
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
     }
 
 }
 
 /** 内核日志 [MITM] 行 → 命中记录 */
 object MitmHits {
+    /** 相邻的同类同内容记录合并成一条，n 为次数 */
+    fun merge(list: List<MitmHit>): List<MitmHit> {
+        val out = ArrayList<MitmHit>()
+        for (h in list) {
+            val last = out.lastOrNull()
+            if (last != null && last.kind == h.kind && last.text == h.text) out[out.size - 1] = last.copy(n = last.n + 1)
+            else out += h
+        }
+        return out
+    }
+
     private fun bare(u: String) = u.removePrefix("https://").removePrefix("http://")
 
     fun parse(line: String): MitmHit? {
@@ -667,4 +696,9 @@ object MitmLive {
     }
 
     fun lines(): List<String> = synchronized(buf) { buf.toList() }
+
+    fun clear() = synchronized(buf) { buf.clear() }
+
+    /** 清除时日志文件的字节数，只读这之后的命中行 */
+    @Volatile var fileMark = 0L
 }
