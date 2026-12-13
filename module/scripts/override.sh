@@ -21,7 +21,7 @@
 #                     on Android an SO_MARK replaces netd's netId mark, so the core's
 #                     own connections lose their route. Loop prevention uses the core gid.
 #   mitm:             replaced by the MITM page's section (mitm/section.yaml) when it exists;
-#                     while it is enabled: sniffer override-destination false, dns fake-ip,
+#                     while it is enabled: dns fake-ip,
 #                     dns.ipv6 false, listen 0.0.0.0:P -> [::]:P
 # Existing values in your file win, except tun.enable / tun.auto-route / enhanced-mode / allow-lan.
 # Usage: override.sh build [--json] | diff | path
@@ -148,12 +148,11 @@ inject_mitm() {
     mv -f "$OUT.m" "$OUT"; chmod 600 "$OUT" 2>/dev/null
   else rm -f "$OUT.m"; fi
   # 开着解密时：
-  #  - sniffer override-destination 关掉（否则解密后的转发丢域名，dial <nil>:80 "no IP found for"）
+  #  - sniffer override-destination 保持订阅原值（FlClash 默认 true；强制 false 会让浏览器 TLS 断开）
   #  - DNS 切 fake-ip：每个连接都带域名，不会拿到被污染/IPv6 的真实地址（FlClash 同做法）
   #  - dns.ipv6 false：节点只有 IPv4 时不给 App 返回 IPv6
   #  - listen 0.0.0.0:P -> [::]:P：IPv6 的 DNS 也劫持进核心，fake-ip 才对所有 App 生效
   if grep -q '^  enable: true' "$_sec"; then
-    sed -i -E 's/^([[:space:]]*override-destination:[[:space:]]*)true/\1false/' "$OUT"
     mitm_dns
   fi
 }
