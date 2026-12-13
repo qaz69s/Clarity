@@ -176,7 +176,7 @@ mitm_dns() {
     indns && /^  fake-ip-range:/ { hr = 1 }
     indns && /^  ipv6:/          { print "  ipv6: false"; h6 = 1; next }
     indns && /^  listen:/ {
-      v = $0; sub(/^  listen:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v); gsub(/["\047]/, "", v)
+      v = $0; sub(/^  listen:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v); sub(/[[:space:]]+$/, "", v); gsub(/["\047]/, "", v)
       if (v ~ /^0\.0\.0\.0:[0-9]+$/) { sub(/^0\.0\.0\.0/, "", v); print "  listen: \"[::]" v "\""; next }
     }
     { print }
