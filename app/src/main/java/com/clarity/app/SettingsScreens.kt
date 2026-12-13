@@ -82,8 +82,6 @@ fun SettingsScreen(vm: AppVm, open: (Sub) -> Unit, openModeApps: () -> Unit) {
             }, valueColor = if (vm.hostedMissing) Orange else null) { open(Sub.Subs) }
             InsetDivider()
             NavRow("编辑配置", null, if (vm.status.configValid == false) "未通过校验" else null, valueColor = Red) { open(Sub.Editor) }
-            InsetDivider()
-            NavRow("MITM", "HTTPS 解密、重写与脚本", icon = Glyph.ShieldCheck) { open(Sub.Mitm) }
         }
 
         // ---- 代理方式 ----
@@ -790,7 +788,7 @@ fun LogsScreen(vm: AppVm, onBack: () -> Unit) {
             Text(
                 when (tab) {
                     0 -> "模块脚本启停记录和 concord 输出（clarity.log）"
-                    1 -> "日志文件里最近 800 行内核输出（module.log）"
+                    1 -> "直接读取内核控制器 /logs（实时）"
                     else -> "连通性自检：端口 · 规则 · 路由 · 命中（只读）"
                 },
                 Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
