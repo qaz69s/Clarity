@@ -135,7 +135,7 @@ enum class Tab(val icon: ImageVector, val label: String) {
 }
 
 /** 设置下的子页面（web 的 #/mode #/smart #/more #/log #/editor） */
-enum class Sub { Mode, Smart, More, Log, Editor, Subs }
+enum class Sub { Mode, Smart, More, Log, Editor, Subs, Mitm }
 
 /** 启动阶段 */
 private sealed interface Boot {
@@ -349,6 +349,7 @@ private fun ClarityApp(act: MainActivity, vm: AppVm = viewModel()) {
                 Sub.Log -> LogsScreen(vm) { back() }
                 Sub.Editor -> EditorScreen(vm) { back() }
                 Sub.Subs -> SubsScreen(vm) { back() }
+                Sub.Mitm -> MitmScreen(vm) { back() }
                 null -> when (r.tab) {
                     Tab.Home -> HomeScreen(vm, openLog = { open(Sub.Log) }, openProxies = { tab = Tab.Proxies })
                     Tab.Proxies -> ProxiesScreen(vm)

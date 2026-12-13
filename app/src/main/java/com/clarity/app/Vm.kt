@@ -35,6 +35,16 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun say(s: String) { toast = s }
     private fun err(e: Throwable) = e.message ?: e.toString()
 
+    /** MITM 页 */
+    val mitm by lazy { MitmModel(viewModelScope, { say(it) }) { refreshStatus(true) } }
+
+    init {
+        // 开着 HTTPS 解密时，App 一启动就开始收实时命中记录
+        viewModelScope.launch {
+            try { if (MitmState.parse(Root.rx("cat ${Root.DATA}/mitm/state.json 2>/dev/null").out).enabled) MitmLive.ensure() } catch (_: Exception) { }
+        }
+    }
+
     // ======================= 状态 / 概览 =======================
 
     var status by mutableStateOf(Root.statusCache ?: CoreStatus(at = 0))
@@ -1076,21 +1086,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         } finally { logBusy = false }
     }
 
-    /** 内核日志：直接读控制器 /logs 流，每次收集 2.5 秒，保留最近 400 行 */
+    /** 内核日志：读日志文件 module.log 里 concord 输出的行，保留最近 800 行（不再读实时流） */
     var engineLog by mutableStateOf("")
-    private val engineLines = ArrayDeque<String>()
     private var engineBusy = false
     suspend fun loadEngineLog() {
         if (engineBusy) return
         engineBusy = true
         try {
-            val l = Api.engineLogs("info", 2500)
-            engineLines.addAll(l)
-            while (engineLines.size > 400) engineLines.removeFirst()
-            engineLog = if (engineLines.isEmpty()) (if (running) "（这段时间内核没有输出日志）" else "内核未运行") else engineLines.joinToString("\n")
+            val out = Root.rx("tail -n 4000 ${Root.DATA}/logs/module.log 2>/dev/null | grep -a -E '\\[(INFO|WARNING|ERROR|DEBUG)\\]' | tail -n 800").out.trimEnd()
+            engineLog = out.ifEmpty { "（日志文件里还没有内核输出）" }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            if (engineLines.isEmpty()) engineLog = "无法连接控制器：" + err(e)
+            if (engineLog.isEmpty()) engineLog = "读取日志失败：" + err(e)
         } finally { engineBusy = false }
     }
 
