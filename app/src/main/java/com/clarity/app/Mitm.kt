@@ -602,9 +602,13 @@ class MitmModel(
         try {
             val log = "${Root.DATA}/logs/module.log"
             val mark = MitmLive.fileMark
-            val out = shRun("f=$log; s=\$(stat -c %s \$f 2>/dev/null || echo 0); echo \"#SIZE \$s\"; m=$mark; [ \"\$s\" -lt \"\$m\" ] && m=0; [ -f \$f ] && tail -c +\$((m + 1)) \$f | grep -a '\\[MITM\\]' | tail -n 300", 15_000).out.lines()
-            val size = out.firstOrNull { it.startsWith("#SIZE ") }?.removePrefix("#SIZE ")?.trim()?.toLongOrNull() ?: 0L
-            if (size < mark) MitmLive.fileMark = 0L          // 日志轮转过，标记作废
+            // 日志超过 2 MB 时裁到最后 1 MB（原地截断，内核以追加方式写入不受影响），清除标记随之平移
+            val cmd = "f=$log; m=$mark; s=\$(stat -c %s \$f 2>/dev/null || echo 0); " +
+                "if [ \"\$s\" -gt $LOG_CAP ]; then tail -c $LOG_KEEP \$f > \$f.trim && cat \$f.trim > \$f; rm -f \$f.trim; n=\$(stat -c %s \$f 2>/dev/null || echo 0); m=\$((m - s + n)); s=\$n; fi; " +
+                "[ \"\$s\" -lt \"\$m\" ] && m=0; [ \"\$m\" -lt 0 ] && m=0; echo \"#MARK \$m\"; " +
+                "[ -f \$f ] && tail -c +\$((m + 1)) \$f | grep -a '\\[MITM\\]' | tail -n 300"
+            val out = shRun(cmd, 15_000).out.lines()
+            out.firstOrNull { it.startsWith("#MARK ") }?.removePrefix("#MARK ")?.trim()?.toLongOrNull()?.let { if (MitmLive.fileMark == mark) MitmLive.fileMark = it }
             val file = out.filter { it.contains("[MITM]") }
             val fileInfo = file.any { it.contains("[INFO]") }
             val lines = if (fileInfo) file else file + MitmLive.lines()
@@ -612,6 +616,9 @@ class MitmModel(
             hits = MitmHits.merge(lines.mapNotNull { MitmHits.parse(it) }.asReversed())
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
     }
+
+    private val LOG_CAP = 2L * 1024 * 1024
+    private val LOG_KEEP = 1024L * 1024
 
     /** 清除：只记下此刻日志文件的大小，之后只看新增的行；不动日志本身 */
     fun clearHits() {
@@ -668,7 +675,7 @@ object MitmHits {
 
 /**
  * 实时命中：内核日志级别常是 warning，[MITM] 的 INFO 行不进日志文件，
- * 但控制器 /logs?level=info 照样推送。App 活着时在后台一直收，最多留 400 行。
+ * 但控制器 /logs?level=info 照样推送。App 活着时在后台一直收，最多留 300 行。
  */
 object MitmLive {
     private val buf = ArrayDeque<String>()
@@ -684,7 +691,7 @@ object MitmLive {
                     val m = l.filter { it.contains("[MITM]") }
                     if (m.isNotEmpty()) synchronized(buf) {
                         buf.addAll(m)
-                        while (buf.size > 400) buf.removeFirst()
+                        while (buf.size > 300) buf.removeFirst()
                     }
                     if (l.isEmpty()) kotlinx.coroutines.delay(3000)
                 } catch (e: Exception) {
