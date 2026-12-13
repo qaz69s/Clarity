@@ -1430,5 +1430,6 @@
   "takeoverMode": "Takeover mode",
   "takeoverModeVpn": "System VPN",
   "takeoverModeRoot": "Root",
-  "takeoverModeOff": "Off"
+  "takeoverModeOff": "Off",
+  "smallCard": "Small cards"
 }

@@ -562,7 +562,7 @@ class ListHeader extends ConsumerWidget {
             Flexible(
               child: Row(
                 children: [
-                  _GroupIcon(src: group.icon, name: groupName),
+                  ProxyGroupIcon(src: group.icon, name: groupName),
                   Flexible(child: _GroupSummary(groupName: groupName)),
                 ],
               ),
@@ -628,8 +628,8 @@ List<BoxShadow> _floatingShadows(ColorScheme colorScheme, double lift) {
   ];
 }
 
-class _GroupIcon extends ConsumerWidget {
-  const _GroupIcon({required this.src, required this.name});
+class ProxyGroupIcon extends ConsumerWidget {
+  const ProxyGroupIcon({required this.src, required this.name});
 
   final String src;
   final String name;

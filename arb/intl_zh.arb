@@ -1430,5 +1430,6 @@
   "takeoverMode": "接管方式",
   "takeoverModeVpn": "系统 VPN",
   "takeoverModeRoot": "Root",
-  "takeoverModeOff": "关闭"
+  "takeoverModeOff": "关闭",
+  "smallCard": "小卡片"
 }

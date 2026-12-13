@@ -211,7 +211,7 @@ enum InterfaceNameMode { clear, follow, custom }
 
 enum RestoreOption { all, onlyProfiles }
 
-enum ProxiesType { tab, list }
+enum ProxiesType { tab, list, grid }
 
 enum ProxiesLayout { loose, standard, tight }
 

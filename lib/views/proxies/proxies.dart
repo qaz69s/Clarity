@@ -8,6 +8,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'grid.dart';
 import 'tab.dart';
 
 class ProxiesView extends ConsumerStatefulWidget {
@@ -86,7 +87,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
         onSelected: (type) =>
             _updateStyle((state) => state.copyWith(cardType: type)),
       ),
-      if (style.type == ProxiesType.list)
+      if (style.type != ProxiesType.tab)
         _optionsMenuItem(
           glyph: AppGlyphs.iconTile,
           label: appLocalizations.iconStyle,
@@ -184,6 +185,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
         _ when isUnlisted => const SizedBox.shrink(),
         ProxiesType.tab => _tabView,
         ProxiesType.list => const ProxiesListView(),
+        ProxiesType.grid => const ProxiesGridView(),
       },
     );
   }
