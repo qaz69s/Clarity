@@ -11,8 +11,7 @@
 #   tun.device        added (TUN_DEVICE, clarity0) in tun / mixed when missing
 #   tproxy-port       added (TPROXY_PORT) when tproxy and missing
 #   redir-port        added (REDIR_PORT)  when redirect / mixed and missing
-#   dns.listen        added (DNS_LISTEN)  when DNS hijack is on and missing;
-#                     0.0.0.0:P -> "[::]:P" when IPv6 is proxied, so IPv6 DNS is hijacked too
+#   dns.listen        added (DNS_LISTEN)  when DNS hijack is on and missing
 #   dns.enhanced-mode DNS_MODE=fake-ip|redir-host (config = keep yours)
 #   sniffer           added when redir-host is used and you have none
 #   external-controller added (CONTROLLER, 127.0.0.1:9090) when missing, for the WebUI
@@ -134,24 +133,8 @@ build() {
   ' "$SRC" "$SRC" > "$OUT.tmp" 2> "$RUN_DIR/override.warn" || { rm -f "$OUT.tmp"; return 1; }
   [ -s "$RUN_DIR/override.warn" ] && logw "override: $(cat "$RUN_DIR/override.warn")"
   mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
-  # 接管 IPv6 时 DNS 也要能收 IPv6 查询：0.0.0.0:P 只收 IPv4，ip6tables 无法把 IPv6 的 53 端口劫持过来，
-  # App 会直接问运营商 DNS 拿到 AAAA，内核没有域名映射（分流靠猜、MITM 下谷歌连不上）。改成双栈 [::]:P。
-  if mode_needs_ipt && [ "$(get DNS_HIJACK on)" = "on" ] && [ "$(get PROXY_IPV6 off)" = "on" ]; then
-    dns_listen_dual
-  fi
   inject_mitm
   return 0
-}
-
-dns_listen_dual() {
-  awk '
-    /^[A-Za-z0-9_-]+:/ { indns = ($0 ~ /^dns:[[:space:]]*(#.*)?$/); print; next }
-    indns && /^  listen:[[:space:]]*["\047]?0\.0\.0\.0:[0-9]+/ {
-      p = $0; sub(/^  listen:[[:space:]]*["\047]?0\.0\.0\.0:/, "", p); sub(/[^0-9].*$/, "", p)
-      print "  listen: \"[::]:" p "\""; next
-    }
-    { print }
-  ' "$OUT" > "$OUT.d" && mv -f "$OUT.d" "$OUT" && chmod 600 "$OUT" 2>/dev/null
 }
 
 # MITM page: replace any top-level `mitm:` block with the section the app generated
