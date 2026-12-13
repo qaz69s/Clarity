@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -39,13 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -60,7 +59,7 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
     val ca = m.ca
     RiseColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dim.Page).padding(bottom = 32.dp)) {
         SubHeader("MITM", onBack) {
-            if (!m.missing && s != null) Pill("命中记录") { sheet = "hits" }
+            if (!m.missing && s != null) RoundButton(Glyph.ListView, Card, Ink, desc = "命中记录") { sheet = "hits" }
         }
         when {
             m.missing -> Note("请更新模块并重启手机", "warn")
@@ -86,25 +85,15 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
                 CaCard(m, ca) { sheet = "regen" }
 
                 // ---- 主机名 ----
-                SectionTitle("主机名", "+ 添加") { sheet = "host" }
-                Swap(s.hosts.isEmpty()) { empty ->
-                    if (empty) Text("留空则只解密模块声明的域名", Modifier.padding(start = 4.dp, bottom = 4.dp), color = Gray, fontSize = Type.Small)
-                    else Flow(8.dp, 8.dp) { s.hosts.forEach { h -> key(h) { Chip(h, Card, Ink) { m.removeHost(h, false) } } } }
-                }
-                SpacerH(10.dp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("排除", Modifier.padding(start = 4.dp).weight(1f), color = Gray, fontSize = Type.Small, fontWeight = FontWeight.SemiBold)
-                    Text("+ 排除", Modifier.clip(RoundedCornerShape(8.dp)).pressable(RoundedCornerShape(8.dp), Color.Transparent, 0.94f) { sheet = "exclude" }.padding(horizontal = 6.dp, vertical = 2.dp),
-                        color = Orange, fontSize = Type.Small, fontWeight = FontWeight.Bold)
-                }
-                SpacerH(6.dp)
-                Swap(s.excludes.isEmpty()) { empty ->
-                    if (empty) Text("证书锁定、解不开的域名加到这里", Modifier.padding(start = 4.dp), color = Gray, fontSize = Type.Small)
-                    else Flow(8.dp, 8.dp) { s.excludes.forEach { h -> key(h) { Chip(h, Beige, Muted) { m.removeHost(h, true) } } } }
-                }
+                SectionTitle("主机名", "＋ 添加") { sheet = "host" }
+                HostList(s.hosts, "留空则只解密模块声明的域名", m.busy == null) { m.removeHost(it, false) }
+
+                // ---- 排除 ----
+                SectionTitle("排除", "＋ 排除") { sheet = "exclude" }
+                HostList(s.excludes, "证书锁定、解不开的域名加到这里", m.busy == null) { m.removeHost(it, true) }
 
                 // ---- 模块 ----
-                SectionTitle("模块", "+ 链接添加") { sheet = "add" }
+                SectionTitle("模块", "＋ 链接添加") { sheet = "add" }
                 Swap(s.modules.isEmpty()) { empty ->
                     if (empty) EmptyCard("暂无模块，支持 Surge / Loon / QX / Stash")
                     else Column(Modifier.animateContentSize(Motion.tween(Motion.BASE)), verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
@@ -116,7 +105,7 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
                 }
 
                 // ---- 自定义规则 ----
-                SectionTitle("自定义规则")
+                SpacerH(Dim.Gap)
                 SettingsCard {
                     NavRow(
                         "自定义规则", null,
@@ -157,15 +146,19 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
     }
 }
 
-/** 证书卡：CN、到期、信任状态；生成 / 信任 / 导出 / 重新生成 */
+/** 证书卡：与设置页同款——信息行 + 操作行，行间分隔 */
 @Composable
 private fun CaCard(m: MitmModel, ca: MitmCaInfo, onRegen: () -> Unit) {
-    BentoCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val idle = m.busy == null
+    SettingsCard {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Dim.RowH).padding(start = Dim.RowPadH, end = Dim.RowPadH, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             RowIcon(if (ca.trusted) Glyph.ShieldCheck else Glyph.Shield, if (ca.trusted) Green else if (ca.exists) Amber else Gray)
             SpacerW(12.dp)
             Column(Modifier.weight(1f)) {
-                Text(if (ca.exists) ca.cn else "还没有证书", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (ca.exists) ca.cn else "还没有证书", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = if (ca.exists && ca.notAfter > 0)
                     java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ca.notAfter * 1000)) + " 到期"
                 else if (ca.exists) "" else "用于签发网站证书"
@@ -173,26 +166,48 @@ private fun CaCard(m: MitmModel, ca: MitmCaInfo, onRegen: () -> Unit) {
             }
             Swap(if (ca.trusted) 2 else if (ca.exists && ca.boot) 1 else if (ca.exists) 0 else -1) { t ->
                 when (t) {
-                    2 -> Tag("系统已信任", GreenSoft, Green)
-                    1 -> Tag("重启后信任", AmberSoft, Amber)
-                    0 -> Tag("未信任", AmberSoft, Amber)
+                    2 -> StatusPill("系统已信任", "ok")
+                    1 -> StatusPill("重启后信任", "warn")
+                    0 -> StatusPill("未信任", "warn")
                 }
             }
         }
-        SpacerH(12.dp)
-        val idle = m.busy == null
-        if (!ca.exists) PrimaryButton("生成证书", enabled = idle, busy = m.busy == "ca") { m.generateCa() }
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ca.trusted || ca.boot) ActionPill(Glyph.Close, "取消信任", enabled = idle, busy = m.busy == "trust") { m.untrust() }
-            else ActionPill(Glyph.ShieldCheck, "系统信任", accent = true, enabled = idle, busy = m.busy == "trust") { m.trust() }
-            ActionPill(Glyph.Download, "导出", enabled = idle, busy = m.busy == "export") { m.exportCa() }
-            ActionPill(Glyph.Refresh, "重新生成", enabled = idle, busy = m.busy == "ca") { onRegen() }
+        InsetDivider()
+        Swap(ca.exists) { exists ->
+            if (!exists) NavRow("生成证书", icon = Glyph.ShieldCheck, enabled = idle, busy = m.busy == "ca") { m.generateCa() }
+            else Column {
+                val hint = if (ca.trusted) null else if (ca.boot) "已信任，重启手机后生效" else "加入系统证书目录（含 APEX），开机自动恢复"
+                if (ca.trusted || ca.boot) NavRow("取消信任", hint, icon = Glyph.Close, enabled = idle, busy = m.busy == "trust", chevron = false) { m.untrust() }
+                else NavRow("系统信任", hint, icon = Glyph.ShieldCheck, enabled = idle, busy = m.busy == "trust", chevron = false) { m.trust() }
+                InsetDivider()
+                NavRow("导出", icon = Glyph.Download, enabled = idle, busy = m.busy == "export", chevron = false) { m.exportCa() }
+                InsetDivider()
+                NavRow("重新生成", icon = Glyph.Refresh, enabled = idle, danger = true, busy = m.busy == "ca", chevron = false) { onRegen() }
+            }
         }
-        Collapse(ca.exists && !ca.trusted) {
-            Text(
-                if (ca.boot) "已信任，重启手机后生效" else "加入系统证书目录（含 APEX），开机自动恢复",
-                Modifier.padding(top = 10.dp), color = Gray, fontSize = Type.Small, lineHeight = 16.sp,
-            )
+    }
+}
+
+/** 域名名单：设置卡里一行一个，右侧 × 删除；空时卡内一行灰字（同 Wi‑Fi 名单） */
+@Composable
+private fun HostList(items: List<String>, empty: String, enabled: Boolean, onRemove: (String) -> Unit) {
+    Box(Modifier.fillMaxWidth().animateContentSize(Motion.tween(Motion.BASE))) {
+        SettingsCard {
+            if (items.isEmpty()) Text(empty, Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = Dim.RowPadH, vertical = 15.dp), color = Gray, fontSize = 14.sp, maxLines = 2)
+            items.forEachIndexed { i, h ->
+                key(h) {
+                    if (i > 0) InsetDivider()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 50.dp).enterRise(0, Motion.BASE, 6.dp).padding(start = Dim.RowPadH, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(h, Modifier.weight(1f), color = Ink, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Box(Modifier.size(36.dp).pressable(CircleShape, Color.Transparent, 0.9f, enabled = enabled) { onRemove(h) }, contentAlignment = Alignment.Center) {
+                            Icon(Glyph.Close, "移除 $h", Modifier.size(15.dp), tint = Gray)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -325,35 +340,6 @@ private fun HitRow(m: MitmModel, h: MitmHit, modifier: Modifier = Modifier) {
                     .padding(horizontal = 10.dp, vertical = 5.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
-    }
-}
-
-/** 可删除的小胶囊 */
-@Composable
-private fun Chip(text: String, bg: Color, fg: Color, onRemove: () -> Unit) {
-    Row(Modifier.enterRise(0, Motion.BASE, 4.dp).height(32.dp).clip(RoundedCornerShape(16.dp)).background(bg).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = fg, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 4.dp))
-        Box(Modifier.size(22.dp).pressable(RoundedCornerShape(11.dp), Color.Transparent, 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
-            Icon(Glyph.Close, "删除", Modifier.size(13.dp), tint = Gray)
-        }
-    }
-}
-
-/** 换行排列（主机名胶囊） */
-@Composable
-private fun Flow(hGap: Dp, vGap: Dp, content: @Composable () -> Unit) {
-    Layout(content, Modifier.fillMaxWidth().animateContentSize(Motion.tween(Motion.BASE))) { ms, c ->
-        val h = hGap.roundToPx(); val v = vGap.roundToPx()
-        val ps = ms.map { it.measure(c.copy(minWidth = 0, minHeight = 0)) }
-        var x = 0; var y = 0; var rowH = 0
-        val pos = ArrayList<Pair<Int, Int>>()
-        for (p in ps) {
-            if (x > 0 && x + p.width > c.maxWidth) { x = 0; y += rowH + v; rowH = 0 }
-            pos += x to y
-            x += p.width + h
-            rowH = maxOf(rowH, p.height)
-        }
-        layout(c.maxWidth, y + rowH) { ps.forEachIndexed { i, p -> p.placeRelative(pos[i].first, pos[i].second) } }
     }
 }
 
