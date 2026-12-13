@@ -378,6 +378,7 @@ class MitmModel(
             missing = !has
             if (!has) return@launch
             st = MitmState.parse(shRun("cat ${Root.DATA}/mitm/state.json 2>/dev/null").out)
+            if (st?.enabled == true) MitmLive.ensure()
             refreshCa()
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
     }
@@ -418,6 +419,7 @@ class MitmModel(
 
     fun setEnabled(on: Boolean) {
         if (on && ca?.exists != true) { say("请先生成证书"); return }
+        if (on) MitmLive.ensure()
         edit("enable") { it.copy(enabled = on) }
     }
     fun setQuic(on: Boolean) = edit("quic") { it.copy(quic = on) }
@@ -592,10 +594,17 @@ class MitmModel(
 
     // ---- 命中记录 ----
 
+    /** 记录来自实时日志（内核日志级别高于 info 时，日志文件里没有命中行） */
+    var hitsLive by mutableStateOf(false)
+
     suspend fun loadHits() {
+        MitmLive.ensure()
         try {
-            val out = shRun("$sh hits 300", 15_000).out
-            hits = out.lines().mapNotNull { MitmHits.parse(it) }.asReversed()
+            val file = shRun("$sh hits 300", 15_000).out.lines().filter { it.contains("[MITM]") }
+            val fileInfo = file.any { it.contains("[INFO]") }
+            val lines = if (fileInfo) file else file + MitmLive.lines()
+            hitsLive = !fileInfo
+            hits = lines.mapNotNull { MitmHits.parse(it) }.asReversed()
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
     }
 
@@ -609,7 +618,7 @@ object MitmHits {
         val i = line.indexOf("[MITM] ")
         if (i < 0) return null
         val l = line.substring(i + 7).trim()
-        Regex("""^reject (\S+)""").find(l)?.let { return MitmHit("拦截", 0, bare(it.groupValues[1])) }
+        Regex("""^reject[\w-]* (\S+)""").find(l)?.let { return MitmHit("拦截", 0, bare(it.groupValues[1])) }
         Regex("""^rewrite (request|response) (headers|body) of (\S+)""").find(l)?.let {
             return MitmHit(if (it.groupValues[2] == "headers") "改头" else "改写", 0, bare(it.groupValues[3]))
         }
@@ -626,4 +635,36 @@ object MitmHits {
         if (line.contains("[WARNING]") || line.contains("[ERROR]")) return MitmHit("警告", 2, l.take(160))
         return null
     }
+}
+
+/**
+ * 实时命中：内核日志级别常是 warning，[MITM] 的 INFO 行不进日志文件，
+ * 但控制器 /logs?level=info 照样推送。App 活着时在后台一直收，最多留 400 行。
+ */
+object MitmLive {
+    private val buf = ArrayDeque<String>()
+    @Volatile private var started = false
+
+    fun ensure() {
+        if (started) return
+        started = true
+        Prefs.scope.launch {
+            while (true) {
+                try {
+                    val l = Api.engineLogs("info", 15_000)
+                    val m = l.filter { it.contains("[MITM]") }
+                    if (m.isNotEmpty()) synchronized(buf) {
+                        buf.addAll(m)
+                        while (buf.size > 400) buf.removeFirst()
+                    }
+                    if (l.isEmpty()) kotlinx.coroutines.delay(3000)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    kotlinx.coroutines.delay(5000)
+                }
+            }
+        }
+    }
+
+    fun lines(): List<String> = synchronized(buf) { buf.toList() }
 }
