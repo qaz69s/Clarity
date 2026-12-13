@@ -38,6 +38,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** MITM 页 */
     val mitm by lazy { MitmModel(viewModelScope, { say(it) }) { refreshStatus(true) } }
 
+    init {
+        // 开着 HTTPS 解密时，App 一启动就开始收实时命中记录
+        viewModelScope.launch {
+            try { if (MitmState.parse(Root.rx("cat ${Root.DATA}/mitm/state.json 2>/dev/null").out).enabled) MitmLive.ensure() } catch (_: Exception) { }
+        }
+    }
+
     // ======================= 状态 / 概览 =======================
 
     var status by mutableStateOf(Root.statusCache ?: CoreStatus(at = 0))

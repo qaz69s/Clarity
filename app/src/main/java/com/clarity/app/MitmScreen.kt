@@ -250,7 +250,7 @@ private fun HitsSheet(m: MitmModel, onDismiss: () -> Unit) {
     Polling(3000) { m.loadHits() }
     val all = m.hits
     val list = all?.filter { f == 0 || it.cat == f - 1 }
-    Sheet("命中记录", "内核日志里最近的 MITM 记录，最新的在最上面", onDismiss = onDismiss) {
+    Sheet("命中记录", if (m.hitsLive) "内核日志级别不是 info，这里是 App 在后台实时收到的记录，最新的在最上面" else "内核日志里最近的 MITM 记录，最新的在最上面", onDismiss = onDismiss) {
         Segmented(HIT_FILTERS, f) { f = it }
         SpacerH(12.dp)
         when {
