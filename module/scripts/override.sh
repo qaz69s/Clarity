@@ -20,6 +20,7 @@
 #   routing-mark      added only when ROUTING_MARK is set explicitly (empty by default):
 #                     on Android an SO_MARK replaces netd's netId mark, so the core's
 #                     own connections lose their route. Loop prevention uses the core gid.
+#   mitm:             replaced by the MITM page's section (mitm/section.yaml) when it exists
 # Existing values in your file win, except tun.enable / tun.auto-route / enhanced-mode / allow-lan.
 # Usage: override.sh build [--json] | diff | path
 
@@ -37,6 +38,7 @@ build() {
   [ -f "$SRC" ] || { loge "override: config not found at $SRC"; return 1; }
   if [ "$(get CONFIG_OVERRIDE on)" != "on" ]; then
     cp -f "$SRC" "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
+    inject_mitm
     return 0
   fi
   _mode=$(proxy_mode)
@@ -130,7 +132,19 @@ build() {
   ' "$SRC" "$SRC" > "$OUT.tmp" 2> "$RUN_DIR/override.warn" || { rm -f "$OUT.tmp"; return 1; }
   [ -s "$RUN_DIR/override.warn" ] && logw "override: $(cat "$RUN_DIR/override.warn")"
   mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
+  inject_mitm
   return 0
+}
+
+# MITM page: replace any top-level `mitm:` block with the section the app generated
+inject_mitm() {
+  _sec="$DATA_DIR/mitm/section.yaml"
+  [ -s "$_sec" ] || return 0
+  if awk '/^[A-Za-z0-9_-]+:/ { skip = ($0 ~ /^mitm:/) } !skip' "$OUT" > "$OUT.m"; then
+    printf '\n# --- added by Clarity (MITM page) ---\n' >> "$OUT.m"
+    cat "$_sec" >> "$OUT.m"
+    mv -f "$OUT.m" "$OUT"; chmod 600 "$OUT" 2>/dev/null
+  else rm -f "$OUT.m"; fi
 }
 
 case "$1" in
