@@ -145,6 +145,11 @@ inject_mitm() {
     cat "$_sec" >> "$OUT.m"
     mv -f "$OUT.m" "$OUT"; chmod 600 "$OUT" 2>/dev/null
   else rm -f "$OUT.m"; fi
+  # sniffer 的 override-destination 会让解密后的转发丢掉域名（dial <nil>:80 "no IP found for"），
+  # TLS 连接也会绕过 MITM。开着解密时关掉它，规则仍按嗅探到的域名匹配。
+  if grep -q '^  enable: true' "$_sec"; then
+    sed -i -E 's/^([[:space:]]*override-destination:[[:space:]]*)true/\1false/' "$OUT"
+  fi
 }
 
 case "$1" in
