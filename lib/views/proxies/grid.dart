@@ -595,7 +595,7 @@ class _GroupPopoverState extends ConsumerState<_GroupPopover>
     final tTop = (growUp ? origin.bottom + lip - tH : origin.top - lip).clamp(
       topLimit,
       max(bottomLimit - tH, topLimit),
-    );
+    ).toDouble();
     _tgt = Rect.fromLTWH(pad, tTop, tW, tH);
     final fromRight = _fromRight;
 
