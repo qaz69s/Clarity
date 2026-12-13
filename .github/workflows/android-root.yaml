@@ -3,7 +3,7 @@ name: android-root
 # Builds the arm64 APK of this fork (root Wi-Fi on-demand, 120 Hz) and publishes it.
 on:
   push:
-    branches: [main]
+    branches: [main, flclash-root]
     paths-ignore: ['**.md', 'site/**', 'snapshots/**']
   workflow_dispatch:
 
