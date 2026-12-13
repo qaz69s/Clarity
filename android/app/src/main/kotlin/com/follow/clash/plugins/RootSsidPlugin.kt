@@ -30,6 +30,7 @@ class RootSsidPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val ssids = call.argument<List<String>>("ssids").orEmpty()
                 RootSsid.sync(context, ssids) { active -> main.post { result.success(active) } }
             }
+            "isHome" -> RootSsid.isHome(context) { home -> main.post { result.success(home) } }
             "isActive" -> result.success(RootSsid.active)
             else -> result.notImplemented()
         }

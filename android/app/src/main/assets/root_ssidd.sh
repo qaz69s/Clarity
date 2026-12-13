@@ -110,7 +110,7 @@ cleanup() {
   [ -n "$MON" ] && kill "$MON" 2>/dev/null
   pkill -f "ip -o monitor link address" 2>/dev/null
   [ "$(cat "$PIDF" 2>/dev/null)" = "$$" ] && rm -f "$PIDF"
-  rm -f "$FIFO"
+  rm -f "$FIFO" "$D/state"
   exit 0
 }
 trap cleanup TERM INT HUP
@@ -162,6 +162,7 @@ while :; do
     fi
     PREV=$STATE
     STATE=$NOW
+    echo "$NOW" > "$D/state"
     log "wifi '${S:-none}' -> $NOW"
     if [ "$NOW" = home ]; then
       do_stop "on excluded Wi-Fi '$S'"

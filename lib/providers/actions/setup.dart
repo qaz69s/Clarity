@@ -163,7 +163,8 @@ class SetupAction extends _$SetupAction
         null => const AppliedUnknown(),
       };
       await _run(_RunKind.resume);
-    } else if (ref.read(appSettingProvider).autoRun) {
+    } else if (ref.read(appSettingProvider).autoRun &&
+        !await rootSsidManager.isHome()) {
       await setRunning(true, initialize: true);
     } else {
       await globalState.safeRun(() => applyProfile(force: true));

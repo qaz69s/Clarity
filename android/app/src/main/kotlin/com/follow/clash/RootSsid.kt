@@ -84,6 +84,21 @@ object RootSsid {
         return ok
     }
 
+    /** Whether the running watcher last saw an excluded Wi-Fi, so a cold start skips auto-run there. */
+    fun isHome(context: Context, done: (Boolean) -> Unit) {
+        val dir = "$ROOT_DIR/${context.packageName}"
+        worker.execute {
+            val home = runCatching {
+                run(
+                    "pid=${'$'}(cat $dir/ssidd.pid 2>/dev/null)\n" +
+                        "[ -n \"${'$'}pid\" ] && grep -q ssidd /proc/${'$'}pid/cmdline 2>/dev/null && cat $dir/state 2>/dev/null",
+                    timeoutSeconds = 5,
+                ).trim() == "home"
+            }.getOrDefault(false)
+            done(home)
+        }
+    }
+
     private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     private fun run(script: String, timeoutSeconds: Long = 20): String {

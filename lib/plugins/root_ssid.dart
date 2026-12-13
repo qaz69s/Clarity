@@ -25,6 +25,18 @@ class RootSsidManager {
     }
     return _active;
   }
+
+  /// Whether the root watcher is up and on an excluded Wi-Fi right now.
+  Future<bool> isHome() async {
+    if (!system.isAndroid) {
+      return false;
+    }
+    try {
+      return await _channel.invokeMethod<bool>('isHome') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final rootSsidManager = RootSsidManager();
