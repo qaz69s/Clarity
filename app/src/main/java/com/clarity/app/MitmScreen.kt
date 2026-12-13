@@ -1,5 +1,11 @@
 package com.clarity.app
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +63,7 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
             if (!m.missing && s != null) Pill("命中记录") { sheet = "hits" }
         }
         when {
-            m.missing -> Note("需要更新模块并重启手机后才能使用 MITM", "warn")
+            m.missing -> Note("请更新模块并重启手机", "warn")
             s == null || ca == null -> EmptyCard("正在读取…")
             else -> {
                 // ---- 总开关 ----
@@ -68,7 +75,7 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
                         s.enabled, ca.exists && m.busy == null, icon = Glyph.ShieldCheck,
                     ) { m.setEnabled(it) }
                     InsetDivider()
-                    SwitchRow("拦截 QUIC", "迫使 App 回退到 TCP，才能被解密", s.quic, m.busy == null, icon = Glyph.Ban) { m.setQuic(it) }
+                    SwitchRow("拦截 QUIC", "让 App 走 TCP 才能解密", s.quic, m.busy == null, icon = Glyph.Ban) { m.setQuic(it) }
                 }
                 Collapse(m.busy == "enable" || m.busy == "quic") {
                     Text("正在应用…", Modifier.padding(top = 6.dp, start = 4.dp).pulseAlpha(true, 0.5f, 1000), color = Amber, fontSize = Type.Small)
@@ -80,8 +87,10 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
 
                 // ---- 主机名 ----
                 SectionTitle("主机名", "+ 添加") { sheet = "host" }
-                if (s.hosts.isEmpty()) Text("不填时只解密模块里声明的域名", Modifier.padding(start = 4.dp, bottom = 4.dp), color = Gray, fontSize = Type.Small)
-                else Flow(8.dp, 8.dp) { s.hosts.forEach { h -> Chip(h, Card, Ink) { m.removeHost(h, false) } } }
+                Swap(s.hosts.isEmpty()) { empty ->
+                    if (empty) Text("留空则只解密模块声明的域名", Modifier.padding(start = 4.dp, bottom = 4.dp), color = Gray, fontSize = Type.Small)
+                    else Flow(8.dp, 8.dp) { s.hosts.forEach { h -> key(h) { Chip(h, Card, Ink) { m.removeHost(h, false) } } } }
+                }
                 SpacerH(10.dp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("排除", Modifier.padding(start = 4.dp).weight(1f), color = Gray, fontSize = Type.Small, fontWeight = FontWeight.SemiBold)
@@ -89,18 +98,21 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
                         color = Orange, fontSize = Type.Small, fontWeight = FontWeight.Bold)
                 }
                 SpacerH(6.dp)
-                if (s.excludes.isEmpty()) Text("做了证书锁定的 App 解不开，把它的域名加到这里", Modifier.padding(start = 4.dp), color = Gray, fontSize = Type.Small)
-                else Flow(8.dp, 8.dp) { s.excludes.forEach { h -> Chip(h, Beige, Muted) { m.removeHost(h, true) } } }
+                Swap(s.excludes.isEmpty()) { empty ->
+                    if (empty) Text("证书锁定、解不开的域名加到这里", Modifier.padding(start = 4.dp), color = Gray, fontSize = Type.Small)
+                    else Flow(8.dp, 8.dp) { s.excludes.forEach { h -> key(h) { Chip(h, Beige, Muted) { m.removeHost(h, true) } } } }
+                }
 
                 // ---- 模块 ----
                 SectionTitle("模块", "+ 链接添加") { sheet = "add" }
-                if (s.modules.isEmpty()) EmptyCard("还没有模块，贴一个 Surge / Loon / QX / Stash 模块链接")
-                else Column(verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
-                    s.modules.forEach { mod -> ModuleCard(m, mod) { sheet = "mod:${mod.id}" } }
+                Swap(s.modules.isEmpty()) { empty ->
+                    if (empty) EmptyCard("暂无模块，支持 Surge / Loon / QX / Stash")
+                    else Column(Modifier.animateContentSize(Motion.tween(Motion.BASE)), verticalArrangement = Arrangement.spacedBy(Dim.Gap)) {
+                        s.modules.forEach { mod -> key(mod.id) { ModuleCard(m, mod, Modifier.enterRise(0, Motion.BASE)) { sheet = "mod:${mod.id}" } } }
+                    }
                 }
-                if (s.modules.size > 1) {
-                    SpacerH(8.dp)
-                    Row { Box(Modifier.weight(1f)); ActionPill(Glyph.Sync, "全部更新", accent = true, enabled = m.busy == null, busy = m.busy == "all") { m.updateAll() } }
+                Collapse(s.modules.size > 1) {
+                    Row(Modifier.padding(top = 8.dp)) { Box(Modifier.weight(1f)); ActionPill(Glyph.Sync, "全部更新", accent = true, enabled = m.busy == null, busy = m.busy == "all") { m.updateAll() } }
                 }
 
                 // ---- 自定义规则 ----
@@ -113,7 +125,7 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
                     ) { sheet = "custom" }
                 }
                 SpacerH(12.dp)
-                Note("只改运行配置，不会写你的 config.yaml。改动在内核运行时会自动重启内核生效。")
+                Note("只改运行配置，不动 config.yaml；改动自动重启内核生效")
             }
         }
     }
@@ -123,21 +135,21 @@ fun MitmScreen(vm: AppVm, onBack: () -> Unit) {
         "host", "exclude" -> TextSheet(
             if (k == "host") "添加主机名" else "排除主机名",
             placeholder = "*.example.com",
-            desc = if (k == "host") "要解密的域名，支持 * 通配" else "这些域名不解密，原样转发",
+            desc = if (k == "host") "要解密的域名，支持 * 通配" else "不解密，直接转发",
             okText = "添加",
-            validate = { v -> if (v.isEmpty() || v.contains(' ')) "请输入一个域名" else null },
+            validate = { v -> if (v.isEmpty() || v.contains(' ')) "请输入域名" else null },
             onDismiss = { sheet = null },
         ) { v -> sheet = null; m.addHost(v, k == "exclude") }
         "add" -> TextSheet(
             "添加模块", placeholder = "模块链接",
-            desc = "支持 Surge（.sgmodule）、Loon（.plugin）、Quantumult X、Stash 模块。模块里的脚本会一起下载。",
+            desc = "支持 Surge / Loon / QX / Stash，脚本一并下载",
             okText = "添加", busy = m.busy == "add", keyboard = KeyboardType.Uri,
             validate = { v -> if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(v)) "请输入 http(s) 链接" else null },
             onDismiss = { if (m.busy != "add") sheet = null },
         ) { v -> m.addModule(v) { sheet = null } }
         "custom" -> CustomSheet(m, s?.custom ?: "") { sheet = null }
         "hits" -> HitsSheet(m) { sheet = null }
-        "regen" -> ConfirmSheet("重新生成证书？", "旧证书立即失效；已信任的会自动换成新证书。", "重新生成", danger = true, onDismiss = { sheet = null }) { m.generateCa() }
+        "regen" -> ConfirmSheet("重新生成证书？", "旧证书立即失效，已信任的自动替换", "重新生成", danger = true, onDismiss = { sheet = null }) { m.generateCa() }
         else -> {
             val mod = s?.modules?.firstOrNull { "mod:${it.id}" == k }
             if (mod == null) LaunchedEffect(k) { sheet = null } else ModuleSheet(m, mod) { sheet = null }
@@ -156,13 +168,15 @@ private fun CaCard(m: MitmModel, ca: MitmCaInfo, onRegen: () -> Unit) {
                 Text(if (ca.exists) ca.cn else "还没有证书", color = Ink, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = if (ca.exists && ca.notAfter > 0)
                     java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ca.notAfter * 1000)) + " 到期"
-                else if (ca.exists) "" else "生成后由内核用它签发各网站证书"
+                else if (ca.exists) "" else "用于签发网站证书"
                 if (sub.isNotEmpty()) Text(sub, color = Gray, fontSize = Type.Small, maxLines = 1)
             }
-            when {
-                ca.trusted -> Tag("系统已信任", GreenSoft, Green)
-                ca.exists && ca.boot -> Tag("重启后信任", AmberSoft, Amber)
-                ca.exists -> Tag("未信任", AmberSoft, Amber)
+            Swap(if (ca.trusted) 2 else if (ca.exists && ca.boot) 1 else if (ca.exists) 0 else -1) { t ->
+                when (t) {
+                    2 -> Tag("系统已信任", GreenSoft, Green)
+                    1 -> Tag("重启后信任", AmberSoft, Amber)
+                    0 -> Tag("未信任", AmberSoft, Amber)
+                }
             }
         }
         SpacerH(12.dp)
@@ -174,20 +188,18 @@ private fun CaCard(m: MitmModel, ca: MitmCaInfo, onRegen: () -> Unit) {
             ActionPill(Glyph.Download, "导出", enabled = idle, busy = m.busy == "export") { m.exportCa() }
             ActionPill(Glyph.Refresh, "重新生成", enabled = idle, busy = m.busy == "ca") { onRegen() }
         }
-        if (ca.exists && !ca.trusted) {
-            SpacerH(10.dp)
+        Collapse(ca.exists && !ca.trusted) {
             Text(
-                if (ca.boot) "已设为信任，但当前进程还没看到它；重启手机后自动生效。"
-                else "「系统信任」把证书加入系统证书目录（含 Android 14 的 APEX），开机后自动重做。",
-                color = Gray, fontSize = Type.Small, lineHeight = 16.sp,
+                if (ca.boot) "已信任，重启手机后生效" else "加入系统证书目录（含 APEX），开机自动恢复",
+                Modifier.padding(top = 10.dp), color = Gray, fontSize = Type.Small, lineHeight = 16.sp,
             )
         }
     }
 }
 
 @Composable
-private fun ModuleCard(m: MitmModel, mod: MitmModule, onOpen: () -> Unit) {
-    BentoCard(Modifier.fillMaxWidth(), onClick = onOpen) {
+private fun ModuleCard(m: MitmModel, mod: MitmModule, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    BentoCard(modifier.fillMaxWidth(), onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(mod.name, Modifier.weight(1f), color = if (mod.enabled) Ink else Gray, fontSize = Type.CardTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (m.busy == "mod:${mod.id}" || m.busy == "all") CircularProgressIndicator(Modifier.padding(end = 10.dp).size(14.dp), color = Orange, strokeWidth = 2.dp)
@@ -199,7 +211,7 @@ private fun ModuleCard(m: MitmModel, mod: MitmModule, onOpen: () -> Unit) {
             Text(parts.joinToString(" · "), Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(agoSec(mod.updated), color = Gray, fontSize = Type.Small, maxLines = 1)
         }
-        if (mod.error.isNotEmpty()) Text(mod.error, Modifier.padding(top = 4.dp), color = Red, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Collapse(mod.error.isNotEmpty()) { Text(mod.error, Modifier.padding(top = 4.dp), color = Red, fontSize = Type.Small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
 }
 
@@ -219,7 +231,7 @@ private fun ModuleSheet(m: MitmModel, mod: MitmModule, onDismiss: () -> Unit) {
         SpacerH(10.dp)
         GhostButton("删除", enabled = m.busy == null) { ask = true }
     }
-    if (ask) ConfirmSheet("删除模块？", "删除后它的重写和脚本不再生效。", "删除", danger = true, onDismiss = { ask = false }) { m.removeModule(mod.id, onDismiss) }
+    if (ask) ConfirmSheet("删除模块？", "它的重写和脚本将失效", "删除", danger = true, onDismiss = { ask = false }) { m.removeModule(mod.id, onDismiss) }
 }
 
 private const val CUSTOM_HINT = "# Surge 模块写法，例如：\n[URL Rewrite]\n^https?:\\/\\/ad\\.example\\.com - reject\n\n[Header Rewrite]\nhttp-response ^https?:\\/\\/api\\.example\\.com header-add X-Test 1\n\n[Script]\ndemo = type=http-response, pattern=^https?:\\/\\/api\\.example\\.com, requires-body=true, script-path=https://example.com/demo.js\n\n[MITM]\nhostname = %APPEND% api.example.com"
@@ -228,7 +240,7 @@ private const val CUSTOM_HINT = "# Surge 模块写法，例如：\n[URL Rewrite]
 private fun CustomSheet(m: MitmModel, initial: String, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(initial) }
     val mine = m.busy == "custom"
-    Sheet("自定义规则", "按 Surge 模块格式写，支持 [URL Rewrite] [Header Rewrite] [Body Rewrite] [Map Local] [Script] [MITM]。远程脚本会自动下载。", onDismiss = { if (!mine) onDismiss() }) {
+    Sheet("自定义规则", "Surge 模块格式，远程脚本自动下载", onDismiss = { if (!mine) onDismiss() }) {
         Box(Modifier.fillMaxWidth().heightIn(min = 220.dp).clip(RoundedCornerShape(14.dp)).background(Beige).padding(12.dp)) {
             if (text.isEmpty()) Text(CUSTOM_HINT, color = Gray, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 17.sp)
             BasicTextField(
@@ -251,48 +263,67 @@ private fun HitsSheet(m: MitmModel, onDismiss: () -> Unit) {
     Polling(3000) { m.loadHits() }
     val all = m.hits
     val list = all?.filter { f == 0 || it.cat == f - 1 }
-    Sheet("命中记录", if (m.hitsLive) "内核日志级别不是 info，这里是 App 在后台实时收到的记录，最新的在最上面" else "内核日志里最近的 MITM 记录，最新的在最上面", onDismiss = onDismiss) {
+    Sheet("命中记录", if (m.hitsLive) "实时记录，最新在上" else "最近记录，最新在上", onDismiss = onDismiss) {
         Segmented(HIT_FILTERS, f) { f = it }
         SpacerH(10.dp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (all.isNullOrEmpty()) "" else "共 ${all.sumOf { it.n }} 条，重复的已合并", Modifier.weight(1f), color = Gray, fontSize = 12.sp)
+            Text(if (all.isNullOrEmpty()) "" else "${all.sumOf { it.n }} 条", Modifier.weight(1f).freshOnChange(all?.sumOf { it.n }, 0.4f), color = Gray, fontSize = 12.sp)
             Pill("清除", enabled = !all.isNullOrEmpty()) { m.clearHits() }
         }
         SpacerH(10.dp)
-        when {
-            list == null -> EmptyCard("正在读取…")
-            list.isEmpty() -> EmptyCard(if (all.isNullOrEmpty()) "还没有记录。打开 HTTPS 解密后，用对应 App 访问一下" else "没有这类记录")
-            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                list.take(150).forEach { h -> HitRow(m, h) }
+        val state = when { list == null -> 0; list.isEmpty() -> 1; else -> 2 }
+        Swap(state to f) { (st, _) ->
+            when (st) {
+                0 -> EmptyCard("读取中…")
+                1 -> EmptyCard(if (all.isNullOrEmpty()) "暂无记录，打开对应 App 试试" else "无此类记录")
+                else -> Column(Modifier.animateContentSize(Motion.tween(Motion.BASE)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val shown = list.orEmpty().take(HIT_SHOW)
+                    // 从底部数的序号做 key：新记录加在顶部时，旧行保持不动，只有新行淡入
+                    shown.forEachIndexed { i, h -> key(h.kind, h.text, list!!.size - i) { HitRow(m, h, Modifier.enterRise(0, Motion.BASE, 6.dp)) } }
+                }
             }
         }
     }
 }
 
+private const val HIT_SHOW = 100
+
+/** 内容切换：淡入淡出，尺寸平滑变化 */
 @Composable
-private fun HitRow(m: MitmModel, h: MitmHit) {
+private fun <T> Swap(target: T, content: @Composable (T) -> Unit) {
+    AnimatedContent(
+        target,
+        transitionSpec = { (fadeIn(Motion.tween(Motion.BASE)) togetherWith fadeOut(Motion.tween(Motion.FAST, Motion.EaseIn))).using(SizeTransform(clip = false) { _, _ -> Motion.tween(Motion.BASE) }) },
+        label = "swap",
+    ) { content(it) }
+}
+
+@Composable
+private fun HitRow(m: MitmModel, h: MitmHit, modifier: Modifier = Modifier) {
     val (bg, fg) = when (h.cat) {
         1 -> GreenSoft to Green
         2 -> RedSoft to Red
         else -> if (h.kind == "改头" || h.kind == "改写") AmberSoft to Amber else OrangeSoft to Orange
     }
-    var open by remember(h) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically) {
+    var open by remember(h.kind, h.text) { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable { open = !open }.animateContentSize(Motion.tween(Motion.BASE)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically) {
         Text(h.kind, Modifier.width(52.dp).clip(RoundedCornerShape(8.dp)).background(bg).padding(vertical = 3.dp),
             color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         SpacerW(10.dp)
         Text(h.text, Modifier.weight(1f), color = Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
         if (h.n > 1) {
             SpacerW(6.dp)
-            Text("×${h.n}", color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("×${h.n}", Modifier.freshOnChange(h.n, 0.4f), color = Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         val host = h.host
-        val excluded = host != null && m.st?.excludes?.contains(host) == true
         if (host != null) {
             SpacerW(8.dp)
-            if (excluded) Tag("已排除")
-            else Text("加入排除", Modifier.clip(RoundedCornerShape(12.dp)).pressable(RoundedCornerShape(12.dp), Beige, 0.95f, enabled = m.busy == null) { m.addHost(host, true) }
-                .padding(horizontal = 10.dp, vertical = 5.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            val excluded = m.st?.excludes?.contains(host) == true
+            Swap(excluded) { ex ->
+                if (ex) Tag("已排除")
+                else Text("排除", Modifier.clip(RoundedCornerShape(12.dp)).pressable(RoundedCornerShape(12.dp), Beige, 0.95f, enabled = m.busy == null) { m.addHost(host, true) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
     }
 }
@@ -300,7 +331,7 @@ private fun HitRow(m: MitmModel, h: MitmHit) {
 /** 可删除的小胶囊 */
 @Composable
 private fun Chip(text: String, bg: Color, fg: Color, onRemove: () -> Unit) {
-    Row(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(bg).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.enterRise(0, Motion.BASE, 4.dp).height(32.dp).clip(RoundedCornerShape(16.dp)).background(bg).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = fg, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 4.dp))
         Box(Modifier.size(22.dp).pressable(RoundedCornerShape(11.dp), Color.Transparent, 0.9f, onClick = onRemove), contentAlignment = Alignment.Center) {
             Icon(Glyph.Close, "删除", Modifier.size(13.dp), tint = Gray)
@@ -311,7 +342,7 @@ private fun Chip(text: String, bg: Color, fg: Color, onRemove: () -> Unit) {
 /** 换行排列（主机名胶囊） */
 @Composable
 private fun Flow(hGap: Dp, vGap: Dp, content: @Composable () -> Unit) {
-    Layout(content, Modifier.fillMaxWidth()) { ms, c ->
+    Layout(content, Modifier.fillMaxWidth().animateContentSize(Motion.tween(Motion.BASE))) { ms, c ->
         val h = hGap.roundToPx(); val v = vGap.roundToPx()
         val ps = ms.map { it.measure(c.copy(minWidth = 0, minHeight = 0)) }
         var x = 0; var y = 0; var rowH = 0
