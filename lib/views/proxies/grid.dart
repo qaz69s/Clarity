@@ -15,6 +15,14 @@ import 'common.dart';
 import 'list.dart';
 
 const _tileInset = 10.0;
+
+/// Clarity's tiles sit at 66dp or more; ours pad the text a little taller.
+double get _tileHeight => max(listHeaderHeight + 14, 72.0);
+
+/// The close spring is critically damped and creeps over its last pixel for a
+/// long time; hand back as soon as it is visually on the card, so the next
+/// tap is never swallowed by a popover that only looks closed.
+final _closeTolerance = Tolerance(distance: 0.004, velocity: 0.05);
 const _tileMinWidth = 168.0;
 
 /// Small cards: every group as a compact tile, two to a row on a phone, with
@@ -95,7 +103,7 @@ class _ProxiesGridViewState extends ConsumerState<ProxiesGridView> {
                       crossAxisCount: columns,
                       mainAxisSpacing: gap,
                       crossAxisSpacing: gap,
-                      mainAxisExtent: listHeaderHeight,
+                      mainAxisExtent: _tileHeight,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (_, index) {
@@ -515,7 +523,13 @@ class _GroupPopoverState extends ConsumerState<_GroupPopover>
       _prog.value = 0;
     } else {
       await _prog.animateWith(
-        SpringSimulation(_closeSpring, _prog.value, 0, _prog.velocity),
+        SpringSimulation(
+          _closeSpring,
+          _prog.value,
+          0,
+          _prog.velocity,
+          tolerance: _closeTolerance,
+        ),
       );
     }
     if (!mounted) {
