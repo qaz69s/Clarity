@@ -790,7 +790,7 @@ fun LogsScreen(vm: AppVm, onBack: () -> Unit) {
             Text(
                 when (tab) {
                     0 -> "模块脚本启停记录和 concord 输出（clarity.log）"
-                    1 -> "直接读取内核控制器 /logs（实时）"
+                    1 -> "日志文件里最近 800 行内核输出（module.log）"
                     else -> "连通性自检：端口 · 规则 · 路由 · 命中（只读）"
                 },
                 Modifier.weight(1f), color = Gray, fontSize = Type.Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
