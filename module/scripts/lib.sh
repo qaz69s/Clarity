@@ -59,7 +59,7 @@ rt_cfg()    { printf '%s' "$RUN_DIR/config.runtime.yaml"; }
 ensure_rt() {
   _rt="$RUN_DIR/config.runtime.yaml"; _src=$(cfg_path)
   _ov="${DIR:-$MODDIR_DEFAULT/scripts}/override.sh"
-  if [ ! -f "$_rt" ] || [ "$_src" -nt "$_rt" ] || [ "$SETTINGS" -nt "$_rt" ] || [ "$_ov" -nt "$_rt" ] || [ "$DATA_DIR/mitm/section.yaml" -nt "$_rt" ]; then
+  if [ ! -f "$_rt" ] || [ "$_src" -nt "$_rt" ] || [ "$SETTINGS" -nt "$_rt" ] || [ "$_ov" -nt "$_rt" ]; then
     sh "$_ov" build >/dev/null 2>&1
   fi
 }

@@ -20,8 +20,6 @@
 #   routing-mark      added only when ROUTING_MARK is set explicitly (empty by default):
 #                     on Android an SO_MARK replaces netd's netId mark, so the core's
 #                     own connections lose their route. Loop prevention uses the core gid.
-#   mitm:             replaced by the MITM page's section (mitm/section.yaml) when it exists;
-#                     while it is enabled: sniffer override-destination false, dns.ipv6 false
 # Existing values in your file win, except tun.enable / tun.auto-route / enhanced-mode / allow-lan.
 # Usage: override.sh build [--json] | diff | path
 
@@ -39,7 +37,6 @@ build() {
   [ -f "$SRC" ] || { loge "override: config not found at $SRC"; return 1; }
   if [ "$(get CONFIG_OVERRIDE on)" != "on" ]; then
     cp -f "$SRC" "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
-    inject_mitm
     return 0
   fi
   _mode=$(proxy_mode)
@@ -133,40 +130,7 @@ build() {
   ' "$SRC" "$SRC" > "$OUT.tmp" 2> "$RUN_DIR/override.warn" || { rm -f "$OUT.tmp"; return 1; }
   [ -s "$RUN_DIR/override.warn" ] && logw "override: $(cat "$RUN_DIR/override.warn")"
   mv -f "$OUT.tmp" "$OUT"; chmod 600 "$OUT" 2>/dev/null
-  inject_mitm
   return 0
-}
-
-# MITM page: replace any top-level `mitm:` block with the section the app generated
-inject_mitm() {
-  _sec="$DATA_DIR/mitm/section.yaml"
-  [ -s "$_sec" ] || return 0
-  if awk '/^[A-Za-z0-9_-]+:/ { skip = ($0 ~ /^mitm:/) } !skip' "$OUT" > "$OUT.m"; then
-    printf '\n# --- added by Clarity (MITM page) ---\n' >> "$OUT.m"
-    cat "$_sec" >> "$OUT.m"
-    mv -f "$OUT.m" "$OUT"; chmod 600 "$OUT" 2>/dev/null
-  else rm -f "$OUT.m"; fi
-  # sniffer 的 override-destination 会让解密后的转发丢掉域名（dial <nil>:80 "no IP found for"），
-  # TLS 连接也会绕过 MITM。开着解密时关掉它，规则仍按嗅探到的域名匹配。
-  if grep -q '^  enable: true' "$_sec"; then
-    sed -i -E 's/^([[:space:]]*override-destination:[[:space:]]*)true/\1false/' "$OUT"
-    mitm_dns_v4
-  fi
-}
-
-# 关了 override-destination，App 会拿 DNS 给的 IPv6 地址直连，不支持 IPv6 的节点就连不上。
-# 开着解密时只给 App 返回 IPv4（dns.ipv6: false）。节点 server 写 IPv6 字面地址的不受影响。
-mitm_dns_v4() {
-  awk '
-    /^[A-Za-z0-9_-]+:/ {
-      if (indns && !done) { print "  ipv6: false"; done = 1 }
-      indns = ($0 ~ /^dns:[[:space:]]*(#.*)?$/)
-      print; next
-    }
-    indns && /^  ipv6:/ { if (!done) print "  ipv6: false"; done = 1; next }
-    { print }
-    END { if (indns && !done) print "  ipv6: false" }
-  ' "$OUT" > "$OUT.d" && mv -f "$OUT.d" "$OUT" && chmod 600 "$OUT" 2>/dev/null
 }
 
 case "$1" in
