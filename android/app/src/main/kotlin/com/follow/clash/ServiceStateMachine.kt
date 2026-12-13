@@ -344,7 +344,9 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         if (!isCurrent(request)) {
             return StartFailure.SERVICE
         }
-        if (!prepareVpn(request, ServiceMode.of(options))) {
+        // Root mode opens its own TUN, so it needs no VPN consent.
+        val rootTun = options.enable && options.root
+        if (!rootTun && !prepareVpn(request, ServiceMode.of(options))) {
             if (host.app() == null && isCurrent(request)) {
                 host.showToast(VPN_PERMISSION_MESSAGE)
             }

@@ -52,7 +52,10 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return -1
         }
-        return connectivity?.getConnectionOwnerUid(protocol, source, target) ?: -1
+        // Only the active VpnService owner may ask; in root mode there is none.
+        return runCatching {
+            connectivity?.getConnectionOwnerUid(protocol, source, target)
+        }.getOrNull() ?: -1
     }
 
     private fun resolvePackage(uid: Int): String {
@@ -121,7 +124,49 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
         revoked?.let(::notifyVpnRevoked)
     }
 
-    override fun openTunnel(options: VpnOptions): Tunnel {
+    override fun openTunnel(options: VpnOptions): Tunnel =
+        if (options.root) openRootTunnel(options) else openSystemTunnel(options)
+
+    /** Root mode: root opens the TUN and routes every other uid into it; no system VPN at all. */
+    private fun openRootTunnel(options: VpnOptions): Tunnel {
+        val fd = RootTun.open(this, options, IPV4_ADDRESS, IPV6_ADDRESS)
+        return object : Tunnel {
+            override fun attach() {
+                Core.startTun(
+                    fd = fd,
+                    // FlClash's own uid skips the TUN table, so its sockets need no protect().
+                    protect = { _: Int -> true },
+                    resolveUid = this@VpnService::resolveUid,
+                    resolvePackage = this@VpnService::resolvePackage,
+                    options = TunOptions(
+                        mtu = options.tunMtu,
+                        address = options.tunAddress,
+                        // No system DNS is set in root mode: only hijacking brings queries to the Core.
+                        dns = listOf(NET_ANY),
+                        congestionController = options.congestionController,
+                    ),
+                )
+            }
+
+            override fun discard() {
+                try {
+                    runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+                } finally {
+                    RootTun.cleanup()
+                }
+            }
+
+            override fun detach() {
+                try {
+                    Core.stopTun()
+                } finally {
+                    RootTun.cleanup()
+                }
+            }
+        }
+    }
+
+    private fun openSystemTunnel(options: VpnOptions): Tunnel {
         val fd = with(Builder()) {
             addAddressAndRoutes(options)
             addDnsServers(options)

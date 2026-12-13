@@ -77,6 +77,19 @@ class VPNItem extends ConsumerWidget {
   }
 }
 
+class RootModeItem extends ConsumerWidget {
+  const RootModeItem({super.key});
+
+  @override
+  Widget build(BuildContext context, ref) {
+    return _vpnToggle(
+      title: (l) => l.rootMode,
+      select: (state) => state.root,
+      update: (state, value) => state.copyWith(root: value),
+    );
+  }
+}
+
 class TUNItem extends ConsumerWidget {
   const TUNItem({super.key});
 
@@ -500,6 +513,7 @@ class VpnSections extends ConsumerWidget {
         generateSection(
           title: 'VPN',
           items: const [
+            RootModeItem(),
             VpnSystemProxyItem(),
             BypassDomainItem(),
             AllowBypassItem(),
@@ -510,6 +524,7 @@ class VpnSections extends ConsumerWidget {
             if (authenticationEnable)
               appLocalizations.authenticationSystemProxyDesc,
             appLocalizations.bypassDomainDesc,
+            appLocalizations.rootModeDesc,
           ].join('\n'),
         ),
       ],
