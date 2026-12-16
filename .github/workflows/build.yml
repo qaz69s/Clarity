@@ -33,8 +33,9 @@ jobs:
           file module/bin/concord
           sha=$(echo "$tag" | sed -E 's/.*-[0-9]{8}-([0-9a-f]{7}).*/\1/')
           echo "$tag" > module/bin/concord.version
-          # 内核构建时间（距 2026-12-01 的小时数）：内核每更新一次模块版本号就会变大
-          t=$(date -ud "$(echo "$rel" | jq -r .created_at)" +%s)
+          # 内核发布时间（published_at，距 2026-12-01 的小时数）：内核每更新一次模块版本号就会变大。
+          # 不能用 created_at：它是被打 tag 的 commit 的时间，本仓库不提交就一直不变
+          t=$(date -ud "$(echo "$rel" | jq -r .published_at)" +%s)
           h=$(( (t - $(date -ud 2026-12-01 +%s)) / 3600 ))
           { echo "tag=$tag"; echo "sha=$sha"; echo "hours=$h"; } >> "$GITHUB_OUTPUT"
       # 构建号：App 用 run_number；模块只在 module/ 有改动或内核更新时才升版本（免得每次都要重启刷模块）
