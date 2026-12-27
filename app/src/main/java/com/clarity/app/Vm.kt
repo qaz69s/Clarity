@@ -527,6 +527,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var connAppsVer by mutableStateOf(0)
     /** 连接的应用名：优先查到的应用名称，其次内核给的进程名 */
     fun appOf(c: Conn): String { connAppsVer; return ConnApps.of(c) ?: c.procText }
+    /** 连接的应用（含包名，用于图标）；未解析出 uid 时为 null */
+    fun appInfoOf(c: Conn): ConnApps.App? { connAppsVer; return ConnApps.appOf(c) }
     private var connBusy = false
 
     suspend fun pollConns(force: Boolean = false) {
